@@ -54,6 +54,21 @@ static inline syscall_arg_t syscall_arg(const struct registers *regs, int n)
 }
 
 /**
+ * a 64-bit file offset, passed as two arguments: the low 32 bits in
+ * argument n and the high 32 bits in n + 1. both architectures use this
+ * form, so i686 can pass the whole range.
+ * @param regs the trap frame of the syscall.
+ * @param n the argument with the low half.
+ * @return the offset.
+ */
+static inline int64_t syscall_arg_offset(const struct registers *regs, int n)
+{
+    uint64_t low = (uint32_t)syscall_arg(regs, n);
+    uint64_t high = (uint32_t)syscall_arg(regs, n + 1);
+    return (int64_t)(low | (high << 32));
+}
+
+/**
  * syscall function pointer type. a handler reads its arguments with
  * syscall_arg and returns its result; the dispatcher puts the result in
  * REG_RESULT (EAX or RAX).

@@ -67,7 +67,7 @@ typedef struct
 
     uint32_t (*read)(fs_file_t *file, uint32_t byte_count, void *data_out);
     uint32_t (*write)(fs_file_t *file, uint32_t byte_count, const void *data_in);
-    kerr_t (*truncate)(fs_file_t *file, uint32_t length); // cut or grow to length
+    kerr_t (*truncate)(fs_file_t *file, uint64_t length); // cut or grow to length
     kerr_t (*read_entry)(fs_file_t *file, fs_dirent_t *entry_out);
     kerr_t (*fstat)(fs_file_t *file, fs_stat_t *stat_out);
     /**
@@ -91,7 +91,7 @@ typedef struct
      * backing device; disk filesystems leave it NULL. returns 0 or -errno.
      */
     int32_t (*mmap)(fs_file_t *file, addr_space_t as, uintptr_t virt,
-                    size_t length, int prot, uint32_t offset);
+                    size_t length, int prot, uint64_t offset);
 
     /**
      * reposition an open file's cursor (optional). devfs implements this over
@@ -99,7 +99,7 @@ typedef struct
      * ext2 file cursor directly. whence is SEEK_SET(0)/CUR(1)/END(2).
      * @return the new absolute position, or a negative errno.
      */
-    int32_t (*seek)(fs_file_t *file, int32_t offset, int whence);
+    int64_t (*seek)(fs_file_t *file, int64_t offset, int whence);
 
     /**
      * links (all optional; NULL means the filesystem has none). find_link
@@ -128,7 +128,7 @@ struct fs_dirent
 {
     uint32_t inode;    // inode number of the file or directory
     uint8_t file_type; // type of the file
-    uint32_t size;     // size of the file in bytes
+    uint64_t size;     // size of the file in bytes
     char name[EXT2_NAME_MAX]; // null-terminated name of the file or directory (max 255 characters)
 };
 
@@ -152,7 +152,7 @@ struct fs_stat
     uint8_t file_type;
     uint16_t mode;
     uint16_t links_count;
-    uint32_t size;
+    uint64_t size;
     uint32_t blocks;
     uint32_t atime;
     uint32_t mtime;
@@ -170,7 +170,7 @@ struct fs_file
     const fs_ops_t *ops;   // vtable of the filesystem this file belongs to
     ext2_file_t ext2_file; // embedded ext2_file_t representing the open file or directory (not a pointer)
     void *fs_data;         // generic per-file state for non-ext2 filesystems (e.g. the target device_t)
-    uint32_t fs_pos;       // generic cursor for non-ext2 filesystems (e.g. devfs dir index)
+    uint64_t fs_pos;       // generic cursor for non-ext2 filesystems (e.g. devfs dir index)
     uint8_t file_type;   // type of the file (FS_TYPE_FILE, FS_TYPE_DIR, or FS_TYPE_UNKNOWN)
     uint8_t is_open;     // flag indicating whether the file is open (1 for open, 0 for closed)
 };
@@ -276,7 +276,7 @@ uint32_t fs_write(fs_file_t *file, uint32_t byteCount, const void *dataIn);
  * cut or grow an open file to length bytes (growth reads as zeros).
  * @return KERR_OK on success, or an error code on failure.
  */
-kerr_t fs_truncate(fs_file_t *file, uint32_t length);
+kerr_t fs_truncate(fs_file_t *file, uint64_t length);
 
 /**
  * stat an open file or directory.
@@ -340,7 +340,7 @@ int32_t fs_ioctl(fs_file_t *file, uint32_t request, void *arg);
  * @return 0 on success, or a negative errno on failure.
  */
 int32_t fs_mmap(fs_file_t *file, addr_space_t as, uintptr_t virt,
-                size_t length, int prot, uint32_t offset);
+                size_t length, int prot, uint64_t offset);
 
 /**
  * reposition an open file's cursor via the filesystem's seek op.
@@ -348,4 +348,15 @@ int32_t fs_mmap(fs_file_t *file, addr_space_t as, uintptr_t virt,
  *         op (the caller then handles seeking itself, e.g. via the ext2
  *         cursor), or another negative errno on failure.
  */
-int32_t fs_seek(fs_file_t *file, int32_t offset, int whence);
+int64_t fs_seek(fs_file_t *file, int64_t offset, int whence);
+
+/**
+ * the position a seek gives, as lseek computes it.
+ * @param current the current position.
+ * @param size the size of the file (for SEEK_END).
+ * @param offset the offset relative to whence.
+ * @param whence 0 (SEEK_SET), 1 (SEEK_CUR) or 2 (SEEK_END).
+ * @return the new position, or -EINVAL for a bad whence or a negative
+ *         result, or -EOVERFLOW if the result does not fit in 63 bits.
+ */
+int64_t fs_seek_position(uint64_t current, uint64_t size, int64_t offset, int whence);

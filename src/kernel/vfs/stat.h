@@ -28,7 +28,8 @@ struct kstat
     uint32_t st_uid;     // owner
     uint32_t st_gid;     // group
     uint32_t st_rdev;    // device, for a device node (0 for now)
-    int32_t st_size;     // bytes
+    uint32_t st_pad;     // puts st_size on 8 bytes on both architectures
+    int64_t st_size;     // bytes
     uint32_t st_blksize; // preferred I/O size
     uint32_t st_blocks;  // 512-byte blocks allocated
     struct ktimespec st_atim; // last access, since 1970
@@ -57,7 +58,8 @@ static inline void stat_from_fs(const fs_stat_t *fs, struct kstat *out)
     out->st_uid = fs->uid;
     out->st_gid = fs->gid;
     out->st_rdev = fs->rdev;
-    out->st_size = (int32_t)fs->size;
+    out->st_pad = 0;
+    out->st_size = (int64_t)fs->size;
     out->st_blksize = 1024;
     out->st_blocks = fs->blocks;
     // the filesystems keep whole seconds

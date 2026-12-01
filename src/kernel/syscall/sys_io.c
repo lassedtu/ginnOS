@@ -214,40 +214,47 @@ syscall_ret_t sys_close(struct registers *regs)
 
 /**
  * SYS_lseek: set the file offset.
- * args: EBX = fd, ECX = offset, EDX = whence (0=SET, 1=CUR, 2=END).
- * returns the new offset, or negative errno on error (ESPIPE for a pipe
- * or the console).
+ * args: fd, offset (low, high: syscall_arg_offset), whence (0=SET, 1=CUR,
+ *       2=END), and a pointer to an int64_t that receives the new offset
+ *       (on i686 the return value is too small for it).
+ * returns 0, or negative errno (ESPIPE for a pipe or the console, EINVAL
+ * for a bad whence or a negative result).
  */
 syscall_ret_t sys_lseek(struct registers *regs)
 {
+    int64_t *result = (int64_t *)syscall_arg(regs, 4);
+    if (!user_access_ok(result, sizeof(*result), true))
+        return -EFAULT;
     fd_entry_t *entry = fd_get((int)syscall_arg(regs, 0));
     if (!entry)
         return -EBADF;
 
-    return file_seek(entry->file, (int32_t)syscall_arg(regs, 1), (int)syscall_arg(regs, 2));
+    int64_t position = file_seek(entry->file, syscall_arg_offset(regs, 1),
+                                 (int)syscall_arg(regs, 3));
+    if (position < 0)
+        return (syscall_ret_t)position;
+    if (kerr_failed(copy_to_user(result, &position, sizeof(position))))
+        return -EFAULT;
+    return 0;
 }
-
-// the largest file size (st_size is 32 bits)
-#define FILE_SIZE_MAX 0x7FFFFFFFl
 
 /**
  * SYS_ftruncate: cut or grow an open file to a length.
- * args: fd, length (the new bytes read as zeros). the offset stays.
+ * args: fd, length (low, high: syscall_arg_offset; the new bytes read as
+ *       zeros). the offset stays.
  * returns 0, or a negative errno (EINVAL: a negative length, or a file
- * not open for writing; EFBIG: too long).
+ * not open for writing; EFBIG: longer than the filesystem allows).
  */
 syscall_ret_t sys_ftruncate(struct registers *regs)
 {
     fd_entry_t *entry = fd_get((int)syscall_arg(regs, 0));
     if (!entry)
         return -EBADF;
-    long length = (long)syscall_arg(regs, 1);
+    int64_t length = syscall_arg_offset(regs, 1);
     if (length < 0)
         return -EINVAL;
-    if (length > FILE_SIZE_MAX)
-        return -EFBIG;
 
-    return file_truncate(entry->file, (uint32_t)length);
+    return file_truncate(entry->file, (uint64_t)length);
 }
 
 /**
@@ -396,7 +403,7 @@ syscall_ret_t sys_fcntl(struct registers *regs)
 
 /**
  * SYS_pread: read at an offset without moving the file offset.
- * args: EBX = fd, ECX = buffer, EDX = count, ESI = offset.
+ * args: fd, buffer, count, offset (low, high: syscall_arg_offset).
  * returns bytes read, or negative errno (ESPIPE for a pipe or the console).
  */
 syscall_ret_t sys_pread(struct registers *regs)
@@ -410,12 +417,12 @@ syscall_ret_t sys_pread(struct registers *regs)
     if (!entry)
         return -EBADF;
 
-    return file_pread(entry->file, buf, count, (int32_t)syscall_arg(regs, 3));
+    return file_pread(entry->file, buf, count, syscall_arg_offset(regs, 3));
 }
 
 /**
  * SYS_pwrite: write at an offset without moving the file offset.
- * args: EBX = fd, ECX = buffer, EDX = count, ESI = offset.
+ * args: fd, buffer, count, offset (low, high: syscall_arg_offset).
  * returns bytes written, or negative errno (EINVAL with O_APPEND).
  */
 syscall_ret_t sys_pwrite(struct registers *regs)
@@ -429,7 +436,7 @@ syscall_ret_t sys_pwrite(struct registers *regs)
     if (!entry)
         return -EBADF;
 
-    return file_pwrite(entry->file, buf, count, (int32_t)syscall_arg(regs, 3));
+    return file_pwrite(entry->file, buf, count, syscall_arg_offset(regs, 3));
 }
 
 /**

@@ -59,7 +59,7 @@ void klog(klog_level_t level, const char *fmt, ...)
 
 #define KMSG_LINE 200 // longer lines are cut
 
-static uint32_t kmsg_write(device_t *dev, uint32_t offset, const void *buf, uint32_t len)
+static uint32_t kmsg_write(device_t *dev, uint64_t offset, const void *buf, uint32_t len)
 {
     (void)dev;
     (void)offset;

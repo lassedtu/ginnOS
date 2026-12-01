@@ -1,5 +1,52 @@
 #include "ext2_internal.h"
 
+// the largest file size on a volume without feature flags (revision 0)
+#define EXT2_REV0_FILE_MAX 0x7FFFFFFFull
+
+uint64_t ext2_inode_size(const ext2_inode_t *inode)
+{
+    uint64_t size = inode->i_size;
+    if (inode_is_regular(inode))
+    {
+        size |= (uint64_t)inode->i_dir_acl << 32;
+    }
+    return size;
+}
+
+uint64_t ext2_max_file_size(const ext2_volume_t *volume)
+{
+    if (volume->superblock.s_rev_level == 0)
+    {
+        return EXT2_REV0_FILE_MAX;
+    }
+    uint64_t per_block = volume->block_size / sizeof(uint32_t);
+    uint64_t blocks = EXT2_NDIR_BLOCKS + per_block + per_block * per_block +
+                      per_block * per_block * per_block;
+    uint64_t mapped = blocks << volume->block_shift;
+    // i_blocks counts 512-byte sectors in 32 bits: 2 TiB of data at most
+    uint64_t counted = (uint64_t)UINT32_MAX * EXT2_SECTOR_SIZE;
+    return mapped < counted ? mapped : counted;
+}
+
+/**
+ * set the size of a regular file's inode. a size of 2 GiB or more sets
+ * the LARGE_FILE feature of the volume, as Linux does, so that older
+ * drivers do not change the file.
+ * @return false if the superblock could not be written.
+ */
+static bool set_inode_size(ext2_volume_t *volume, ext2_inode_t *inode, uint64_t size)
+{
+    inode->i_size = (uint32_t)size;
+    inode->i_dir_acl = (uint32_t)(size >> 32);
+    ext2_superblock_t *sb = &volume->superblock;
+    if (size > EXT2_REV0_FILE_MAX && !(sb->s_feature_ro_compat & EXT2_FEATURE_RO_COMPAT_LARGE_FILE))
+    {
+        sb->s_feature_ro_compat |= EXT2_FEATURE_RO_COMPAT_LARGE_FILE;
+        return write_superblock(volume);
+    }
+    return true;
+}
+
 /**
  * reads the next directory entry from an open directory file, populating the provided ext2_directory_entry_t structure with the entry's details if successful.
  * @param file pointer to the ext2_file_t structure representing the open directory file.
@@ -20,8 +67,8 @@ static bool read_directory_entry(ext2_file_t *file, ext2_directory_entry_t *entr
 
     while (file->cursor < file->inode_cache.i_size)
     {
-        uint32_t block_index = file->cursor / block_size;
-        uint32_t block_offset = file->cursor % block_size;
+        uint32_t block_index = (uint32_t)(file->cursor >> file->volume->block_shift);
+        uint32_t block_offset = (uint32_t)file->cursor & (block_size - 1u);
         uint32_t physical_block;
         ext2_dir_entry_t *entry;
 
@@ -37,7 +84,7 @@ static bool read_directory_entry(ext2_file_t *file, ext2_directory_entry_t *entr
 
         if (block_offset + header_size > block_size)
         {
-            file->cursor = (block_index + 1u) * block_size;
+            file->cursor = (uint64_t)(block_index + 1u) << file->volume->block_shift;
             continue;
         }
 
@@ -97,7 +144,7 @@ kerr_t ext2_open(ext2_volume_t *volume, const char *path, ext2_file_t *file)
     }
 
     file->inode = inode_number;
-    file->size = inode.i_size;
+    file->size = ext2_inode_size(&inode);
     file->cursor = 0;
     file->file_type = inode_to_file_type(&inode);
     file->is_open = 1;
@@ -108,7 +155,7 @@ kerr_t ext2_open(ext2_volume_t *volume, const char *path, ext2_file_t *file)
 
 uint32_t ext2_read(ext2_file_t *file, uint32_t byteCount, void *dataOut)
 {
-    uint32_t available;
+    uint64_t available;
 
     if (!file || !file->is_open || !file->volume || !dataOut)
     {
@@ -128,7 +175,7 @@ uint32_t ext2_read(ext2_file_t *file, uint32_t byteCount, void *dataOut)
     available = file->size - file->cursor;
     if (byteCount > available)
     {
-        byteCount = available;
+        byteCount = (uint32_t)available;
     }
 
     if (byteCount == 0)
@@ -178,7 +225,7 @@ uint32_t ext2_write(ext2_file_t *file, uint32_t byteCount, const void *dataIn)
     return byteCount;
 }
 
-kerr_t ext2_truncate(ext2_file_t *file, uint32_t length)
+kerr_t ext2_truncate(ext2_file_t *file, uint64_t length)
 {
     if (!file || !file->is_open || !file->volume)
         return KERR_INVAL;
@@ -232,7 +279,7 @@ void ext2_close(ext2_file_t *file)
     memset(&file->inode_cache, 0, (uint32_t)sizeof(ext2_inode_t));
 }
 
-kerr_t ext2_read_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t offset, uint32_t length, void *buffer)
+kerr_t ext2_read_file(ext2_volume_t *volume, uint32_t inode_number, uint64_t offset, uint32_t length, void *buffer)
 {
     ext2_inode_t inode;
     uint8_t *out = (uint8_t *)buffer;
@@ -253,26 +300,22 @@ kerr_t ext2_read_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t off
         return KERR_OK;
     }
 
-    if (offset >= inode.i_size)
+    uint64_t size = ext2_inode_size(&inode);
+    if (offset >= size)
     {
         return KERR_RANGE;
     }
 
-    if (offset + length < offset)
+    if (offset + length > size)
     {
-        return KERR_INVAL;
-    }
-
-    if (offset + length > inode.i_size)
-    {
-        length = inode.i_size - offset;
+        length = (uint32_t)(size - offset);
     }
 
     while (copied < length)
     {
-        uint32_t file_pos = offset + copied;
-        uint32_t block_index = file_pos / volume->block_size;
-        uint32_t block_offset = file_pos % volume->block_size;
+        uint64_t file_pos = offset + copied;
+        uint32_t block_index = (uint32_t)(file_pos >> volume->block_shift);
+        uint32_t block_offset = (uint32_t)file_pos & (volume->block_size - 1u);
         uint32_t take = EXT2_MIN(length - copied, volume->block_size - block_offset);
         uint32_t phys_block;
         uint32_t j;
@@ -766,8 +809,8 @@ static bool assign_in_table(ext2_volume_t *volume, ext2_inode_t *inode, uint32_t
 }
 
 /**
- * make sure the inode has its single (slot 12) or double (slot 13)
- * indirect table.
+ * make sure the inode has its single (slot 12), double (slot 13) or
+ * triple (slot 14) indirect table.
  */
 static bool ensure_table(ext2_volume_t *volume, ext2_inode_t *inode, uint32_t slot)
 {
@@ -786,11 +829,10 @@ static bool ensure_table(ext2_volume_t *volume, ext2_inode_t *inode, uint32_t sl
 
 /**
  * the physical block of a file's logical block, allocated if needed:
- * through the 12 direct pointers, the single-indirect table and the
- * double-indirect tables (files up to 64 MiB with 1 KiB blocks). the
- * caller writes the inode back afterwards.
- * @return false if the volume is full, the file would need the
- *         triple-indirect tables, or I/O failed.
+ * through the 12 direct pointers and the single, double and triple
+ * indirect tables. the caller writes the inode back afterwards.
+ * @return false if the volume is full, the index is past what the tables
+ *         can map, or I/O failed.
  */
 static bool assign_data_block(ext2_volume_t *volume, ext2_inode_t *inode, uint32_t logical_block_index, uint32_t *physical_block_out)
 {
@@ -841,10 +883,31 @@ static bool assign_data_block(ext2_volume_t *volume, ext2_inode_t *inode, uint32
                                physical_block_out);
     }
 
-    return false; // would need the triple-indirect tables
+    index -= pointers * pointers;
+    if (index / pointers / pointers < pointers)
+    {
+        if (!ensure_table(volume, inode, 14))
+        {
+            return false;
+        }
+        // each level reads its table into its own buffer
+        uint32_t middle;
+        uint32_t table;
+        if (!assign_in_table(volume, inode, inode->i_block[14], index / pointers / pointers,
+                             volume->buf_block4, &middle) ||
+            !assign_in_table(volume, inode, middle, (index / pointers) % pointers,
+                             volume->buf_block3, &table))
+        {
+            return false;
+        }
+        return assign_in_table(volume, inode, table, index % pointers, volume->buf_block2,
+                               physical_block_out);
+    }
+
+    return false; // past the triple-indirect tables
 }
 
-kerr_t ext2_write_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t offset, uint32_t length, const void *buffer)
+kerr_t ext2_write_file(ext2_volume_t *volume, uint32_t inode_number, uint64_t offset, uint32_t length, const void *buffer)
 {
     ext2_inode_t inode;
     const uint8_t *src = (const uint8_t *)buffer;
@@ -865,11 +928,16 @@ kerr_t ext2_write_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t of
         return KERR_IO;
     }
 
+    if (offset > ext2_max_file_size(volume) || length > ext2_max_file_size(volume) - offset)
+    {
+        return KERR_FBIG;
+    }
+
     while (written < length)
     {
-        uint32_t file_pos = offset + written;
-        uint32_t block_index = file_pos / volume->block_size;
-        uint32_t block_offset = file_pos % volume->block_size;
+        uint64_t file_pos = offset + written;
+        uint32_t block_index = (uint32_t)(file_pos >> volume->block_shift);
+        uint32_t block_offset = (uint32_t)file_pos & (volume->block_size - 1u);
         uint32_t chunk = length - written;
         uint32_t phys_block;
 
@@ -901,10 +969,10 @@ kerr_t ext2_write_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t of
     }
 
     /* update inode size if we extended the file */
-    uint32_t new_end = offset + length;
-    if (new_end > inode.i_size)
+    uint64_t new_end = offset + length;
+    if (new_end > ext2_inode_size(&inode) && !set_inode_size(volume, &inode, new_end))
     {
-        inode.i_size = new_end;
+        return KERR_IO;
     }
     inode.i_mtime = ext2_now();
     inode.i_ctime = inode.i_mtime;
@@ -1047,13 +1115,13 @@ static bool free_blocks_from(ext2_volume_t *volume, ext2_inode_t *inode, uint32_
  * zero the bytes of the last block past the new end, so that a later
  * growth reads zeros there.
  */
-static bool zero_tail(ext2_volume_t *volume, const ext2_inode_t *inode, uint32_t length)
+static bool zero_tail(ext2_volume_t *volume, const ext2_inode_t *inode, uint64_t length)
 {
-    uint32_t used = length % volume->block_size;
+    uint32_t used = (uint32_t)length & (volume->block_size - 1u);
     uint32_t block;
     if (used == 0)
         return true;
-    if (!resolve_data_block(volume, inode, length / volume->block_size, &block))
+    if (!resolve_data_block(volume, inode, (uint32_t)(length >> volume->block_shift), &block))
         return false;
     if (block == 0)
         return true; // a hole
@@ -1063,7 +1131,7 @@ static bool zero_tail(ext2_volume_t *volume, const ext2_inode_t *inode, uint32_t
     return write_block(volume, block, volume->buf_block);
 }
 
-kerr_t ext2_truncate_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t length)
+kerr_t ext2_truncate_file(ext2_volume_t *volume, uint32_t inode_number, uint64_t length)
 {
     ext2_inode_t inode;
 
@@ -1072,6 +1140,8 @@ kerr_t ext2_truncate_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t
 
     if (kerr_failed(ext2_read_inode(volume, inode_number, &inode)) || !inode_is_regular(&inode))
         return KERR_IO;
+    if (length > ext2_max_file_size(volume))
+        return KERR_FBIG;
 
     if (length == 0)
     {
@@ -1080,9 +1150,9 @@ kerr_t ext2_truncate_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t
             return KERR_IO;
         inode.i_blocks = 0;
     }
-    else if (length < inode.i_size)
+    else if (length < ext2_inode_size(&inode))
     {
-        uint32_t first = (length + volume->block_size - 1) / volume->block_size;
+        uint32_t first = (uint32_t)((length + volume->block_size - 1u) >> volume->block_shift);
         uint32_t freed = 0;
         bool ok = free_blocks_from(volume, &inode, first, &freed);
         inode.i_blocks -= freed * volume->sectors_per_block;
@@ -1093,7 +1163,8 @@ kerr_t ext2_truncate_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t
         }
     }
     // a longer file gets a hole: the new bytes read as zeros
-    inode.i_size = length;
+    if (!set_inode_size(volume, &inode, length))
+        return KERR_IO;
     inode.i_mtime = ext2_now();
     inode.i_ctime = inode.i_mtime;
 

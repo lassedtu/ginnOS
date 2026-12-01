@@ -11,7 +11,7 @@
 #include "common/string.h"
 #include "kernel/device/device.h"
 
-static uint32_t null_read(device_t *dev, uint32_t offset, void *buf, uint32_t len)
+static uint32_t null_read(device_t *dev, uint64_t offset, void *buf, uint32_t len)
 {
     (void)dev;
     (void)offset;
@@ -20,7 +20,7 @@ static uint32_t null_read(device_t *dev, uint32_t offset, void *buf, uint32_t le
     return 0;
 }
 
-static uint32_t zero_read(device_t *dev, uint32_t offset, void *buf, uint32_t len)
+static uint32_t zero_read(device_t *dev, uint64_t offset, void *buf, uint32_t len)
 {
     (void)dev;
     (void)offset;
@@ -28,7 +28,7 @@ static uint32_t zero_read(device_t *dev, uint32_t offset, void *buf, uint32_t le
     return len;
 }
 
-static uint32_t sink_write(device_t *dev, uint32_t offset, const void *buf, uint32_t len)
+static uint32_t sink_write(device_t *dev, uint64_t offset, const void *buf, uint32_t len)
 {
     (void)dev;
     (void)offset;

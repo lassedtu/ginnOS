@@ -579,7 +579,8 @@ syscall_ret_t sys_sbrk(struct registers *regs)
 /**
  * SYS_mmap: map memory into the calling process.
  * args: EBX = addr, ECX = length, EDX = prot | flags << 8, ESI = fd,
- *       EDI = offset (prot and flags share a register: all five are taken).
+ *       EDI = offset in pages (prot and flags share a register: all five
+ *       are taken).
  *
  * two forms:
  *   - anonymous (MAP_ANONYMOUS, fd < 0): zero-filled pages, backed on first
@@ -600,19 +601,14 @@ static syscall_ret_t mmap_locked(struct registers *regs)
     int prot = (int)(prot_flags & 0xFFu);
     int flags = (int)(prot_flags >> 8);
     int32_t fd = (int32_t)syscall_arg(regs, 3);
-    uint32_t offset = (uint32_t)syscall_arg(regs, 4);
+    // the offset comes in pages, so i686 can pass a 64-bit byte offset
+    uint64_t offset = (uint64_t)syscall_arg(regs, 4) << PAGE_SHIFT;
 
     process_t *proc = process_current();
     size_t len_pages = PAGE_ALIGN_UP(length);
     if (!proc || length == 0 || len_pages == 0)
     {
         return (syscall_ret_t)MAP_FAILED; // empty, or so large it wrapped
-    }
-
-    // offset must be page-aligned (file/device mappings start on a page).
-    if (!PAGE_IS_ALIGNED(offset))
-    {
-        return (syscall_ret_t)MAP_FAILED;
     }
 
     // a device mapping needs an open device node behind fd

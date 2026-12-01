@@ -40,10 +40,11 @@
  * @param prot protection bits (PROT_*).
  * @param flags mapping flags (MAP_*).
  * @param fd device fd for a device-backed mapping, or -1 for anonymous.
- * @param offset byte offset into the mapping (must be page-aligned; 0 today).
+ * @param offset byte offset into the file or device (a multiple of the
+ *        page size, else EINVAL).
  * @return the mapped address on success, or MAP_FAILED on error (errno set).
  */
-void *mmap(void *addr, size_t length, int prot, int flags, int fd, long offset);
+void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
 
 /**
  * remove the mappings in [addr, addr + length).

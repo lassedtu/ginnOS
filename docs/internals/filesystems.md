@@ -77,6 +77,22 @@ triple indirect blocks. The driver refuses a file system with an
 incompatible feature other than `filetype`, so ext3 journals and ext4
 extents do not work.
 
+File sizes and offsets are 64 bits. A regular file keeps the high 32
+bits of its size in the inode field `i_dir_acl`, and the first file of
+2 GiB or more sets the `large_file` feature, as Linux does. The largest
+file is what the block tables can map, and at most 2 TiB (the inode
+counts its blocks in 32 bits):
+
+| Block size | Largest file |
+| --- | --- |
+| 1 KiB | about 16 GiB |
+| 2 KiB | about 256 GiB |
+| 4 KiB | 2 TiB |
+
+A write or `ftruncate` past that size fails with `EFBIG`. A part of a
+file that was never written is a hole: it uses no blocks and reads as
+zeros, so a file can be larger than the disk.
+
 The root file system is the first partition with the label
 `GINNOS_EXT2` on an IDE, SATA or NVMe disk. If there is none, it is the
 image that Limine loaded into RAM. The build makes the image with

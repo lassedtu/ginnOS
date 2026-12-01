@@ -27,6 +27,8 @@ typedef __UINTPTR_TYPE__ uintptr_t;
 #define UINT16_MAX 0xFFFF
 #define UINT32_MAX 0xFFFFFFFFu
 #define UINT64_MAX 0xFFFFFFFFFFFFFFFFull
+#define INT32_MAX 0x7FFFFFFF
+#define INT64_MAX 0x7FFFFFFFFFFFFFFFll
 
 typedef uint8_t bool;
 

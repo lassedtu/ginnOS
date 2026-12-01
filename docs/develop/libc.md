@@ -50,6 +50,11 @@ that build scripts that add `-lm` or `-lpthread` still link.
   [`src/libc/arch/`](https://github.com/lassedtu/ginnOS/tree/main/src/libc/arch).
   A negative result sets `errno` and returns -1.
 - **`errno`** is per thread.
+- **`off_t`** is 64 bits on both architectures, so `lseek`, `pread`,
+  `pwrite`, `ftruncate`, `fseeko`, `ftello`, `fgetpos` and `fsetpos`
+  work past 4 GiB. `fseek` and `ftell` use `long`, which is 32 bits on
+  i686: there they fail with `EOVERFLOW` past 2 GiB, so use `fseeko`
+  and `ftello`. Print an `off_t` with `%jd` and a cast to `intmax_t`.
 - **`malloc`** cuts chunks from one heap that grows with `sbrk`. Free
   chunks are on lists by size. A lock makes it safe for threads.
 - **stdio** streams have a lock, so two threads can write to one stream.

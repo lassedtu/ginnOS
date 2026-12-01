@@ -36,6 +36,8 @@
 #define EXT2_FEATURE_INCOMPAT_MMP 0x0100u         // incompatible feature set flag for multiple mount protection support
 #define EXT2_FEATURE_INCOMPAT_FLEX_BG 0x0200u     // incompatible feature set flag for flexible block group support
 
+#define EXT2_FEATURE_RO_COMPAT_LARGE_FILE 0x0002u // a file has a size of 2 GiB or more
+
 #define EXT2_MAX_BLOCK_SIZE 4096u // maximum block size supported by ext2 filesystem (in bytes)
 #define EXT2_MAX_INODE_SIZE 256u  // maximum inode size supported by ext2 filesystem (in bytes)
 #define EXT2_NAME_MAX 256u        // maximum file/directory name length (255 chars + null terminator)
@@ -122,6 +124,7 @@ typedef struct
     block_device_t *disk;                // pointer to the block device used by this filesystem
     ext2_superblock_t superblock;        // cached superblock for mutation helpers
     uint32_t block_size;               // size of each block in bytes (calculated as 1024 << s_log_block_size)
+    uint32_t block_shift;              // log2 of block_size: a byte offset >> block_shift is its block index
     uint32_t sectors_per_block;        // number of sectors in each block (calculated as block_size / EXT2_SECTOR_SIZE)
     uint32_t inode_size;               // size of each inode structure in bytes (from s_inode_size, defaulting to 128 if zero)
     uint32_t first_data_block;         // block number of the first data block in the filesystem (from s_first_data_block)
@@ -146,8 +149,8 @@ typedef struct
 typedef struct
 {
     uint32_t inode;         // inode number of the file or directory
-    uint32_t size;          // size of the file in bytes
-    uint32_t cursor;        // current position in the file for reading or writing
+    uint64_t size;          // size of the file in bytes
+    uint64_t cursor;        // current position in the file for reading or writing
     uint8_t file_type;      // type of the file (e.g., regular file, directory)
     uint8_t is_open;        // flag indicating whether the file is open
     ext2_volume_t *volume;    // pointer to the ext2_volume_t structure representing the filesystem volume
@@ -206,6 +209,24 @@ kerr_t ext2_read_inode(ext2_volume_t *volume, uint32_t inode_number, ext2_inode_
 kerr_t ext2_list_directory(ext2_volume_t *volume, uint32_t inode_number);
 
 /**
+ * the size of an inode's file in bytes. a regular file keeps the high 32
+ * bits in i_dir_acl.
+ * @param inode the inode.
+ * @return the size.
+ */
+uint64_t ext2_inode_size(const ext2_inode_t *inode);
+
+/**
+ * the largest size a regular file can have on a volume: what the direct,
+ * single, double and triple indirect blocks can map, and at most what
+ * i_blocks can count (2 TiB). on a revision 0 volume (no feature flags),
+ * 2 GiB - 1.
+ * @param volume the volume.
+ * @return the size in bytes.
+ */
+uint64_t ext2_max_file_size(const ext2_volume_t *volume);
+
+/**
  * read bytes from a file inode into buffer.
  * @param volume initialized ext2 volume.
  * @param inode_number file inode number.
@@ -214,7 +235,7 @@ kerr_t ext2_list_directory(ext2_volume_t *volume, uint32_t inode_number);
  * @param buffer destination buffer.
  * @return KERR_OK on success, or an error code on failure.
  */
-kerr_t ext2_read_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t offset, uint32_t length, void *buffer);
+kerr_t ext2_read_file(ext2_volume_t *volume, uint32_t inode_number, uint64_t offset, uint32_t length, void *buffer);
 
 /**
  * create a regular file at an absolute path.
@@ -336,7 +357,7 @@ uint32_t ext2_write(ext2_file_t *file, uint32_t byteCount, const void *dataIn);
  * cursor stays.
  * @return KERR_OK, or KERR_IO.
  */
-kerr_t ext2_truncate(ext2_file_t *file, uint32_t length);
+kerr_t ext2_truncate(ext2_file_t *file, uint64_t length);
 
 /**
  * read one directory entry from an open directory handle.
@@ -362,7 +383,7 @@ void ext2_close(ext2_file_t *file);
  * @param buffer source data.
  * @return KERR_OK on success, or an error code on failure.
  */
-kerr_t ext2_write_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t offset, uint32_t length, const void *buffer);
+kerr_t ext2_write_file(ext2_volume_t *volume, uint32_t inode_number, uint64_t offset, uint32_t length, const void *buffer);
 
 /**
  * cut or grow a file to length bytes. the blocks past a shorter end are
@@ -372,4 +393,4 @@ kerr_t ext2_write_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t of
  * @param length the new size.
  * @return KERR_OK on success, or an error code on failure.
  */
-kerr_t ext2_truncate_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t length);
+kerr_t ext2_truncate_file(ext2_volume_t *volume, uint32_t inode_number, uint64_t length);

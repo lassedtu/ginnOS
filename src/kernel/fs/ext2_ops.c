@@ -125,7 +125,7 @@ static void fill_stat(uint32_t inode_number, const ext2_inode_t *inode, fs_stat_
     stat_out->file_type = map_inode_type(inode->i_mode);
     stat_out->mode = inode->i_mode;
     stat_out->links_count = inode->i_links_count;
-    stat_out->size = inode->i_size;
+    stat_out->size = ext2_inode_size(inode);
     stat_out->blocks = inode->i_blocks;
     stat_out->atime = inode->i_atime;
     stat_out->mtime = inode->i_mtime;
@@ -190,7 +190,7 @@ static uint32_t ext2_ops_write(fs_file_t *file, uint32_t byte_count, const void 
     return ext2_write(&file->ext2_file, byte_count, data_in);
 }
 
-static kerr_t ext2_ops_truncate(fs_file_t *file, uint32_t length)
+static kerr_t ext2_ops_truncate(fs_file_t *file, uint64_t length)
 {
     return ext2_truncate(&file->ext2_file, length);
 }
@@ -298,7 +298,7 @@ static uint32_t locked_write(fs_file_t *file, uint32_t byte_count, const void *d
     return n;
 }
 
-static kerr_t locked_truncate(fs_file_t *file, uint32_t length)
+static kerr_t locked_truncate(fs_file_t *file, uint64_t length)
 {
     mutex_lock(&ext2_lock);
     kerr_t err = ext2_ops_truncate(file, length);

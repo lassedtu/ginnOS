@@ -102,7 +102,7 @@ static void mark_dirty(uint32_t y, uint32_t h)
  * paging; the frames are device memory (outside PMM) so teardown skips them.
  */
 static int32_t fb_dev_mmap(device_t *dev, addr_space_t as, uintptr_t virt,
-                           size_t length, int prot, uint32_t offset)
+                           size_t length, int prot, uint64_t offset)
 {
     (void)dev;
 
@@ -120,7 +120,7 @@ static int32_t fb_dev_mmap(device_t *dev, addr_space_t as, uintptr_t virt,
     }
     if (length > fb_bytes - offset)
     {
-        length = fb_bytes - offset;
+        length = (size_t)(fb_bytes - offset);
     }
 
     // writable unless the caller asked for a read-only mapping. shared, so
@@ -155,7 +155,7 @@ static int32_t fb_dev_mmap(device_t *dev, addr_space_t as, uintptr_t virt,
 /**
  * device size op: total addressable framebuffer bytes.
  */
-static uint32_t fb_dev_size(device_t *dev)
+static uint64_t fb_dev_size(device_t *dev)
 {
     (void)dev;
     return fb_ready ? fb.height * fb.pitch : 0;
@@ -165,7 +165,7 @@ static uint32_t fb_dev_size(device_t *dev)
  * device read op: copy framebuffer bytes out at an offset (so `cat /dev/fb0`
  * dumps the screen). reads from the visible LFB, clamped to the fb size.
  */
-static uint32_t fb_dev_read(device_t *dev, uint32_t offset, void *buf, uint32_t len)
+static uint32_t fb_dev_read(device_t *dev, uint64_t offset, void *buf, uint32_t len)
 {
     (void)dev;
 
@@ -181,10 +181,10 @@ static uint32_t fb_dev_read(device_t *dev, uint32_t offset, void *buf, uint32_t 
     }
     if (len > total - offset)
     {
-        len = total - offset;
+        len = (uint32_t)(total - offset);
     }
 
-    memcpy(buf, fb.addr + offset, len);
+    memcpy(buf, fb.addr + (uint32_t)offset, len);
     return len;
 }
 
@@ -193,7 +193,7 @@ static uint32_t fb_dev_read(device_t *dev, uint32_t offset, void *buf, uint32_t 
  * the visible LFB (this is the raw fbdev path; the console back buffer is a
  * separate concern). clamped to the fb size.
  */
-static uint32_t fb_dev_write(device_t *dev, uint32_t offset, const void *buf, uint32_t len)
+static uint32_t fb_dev_write(device_t *dev, uint64_t offset, const void *buf, uint32_t len)
 {
     (void)dev;
 
@@ -209,10 +209,10 @@ static uint32_t fb_dev_write(device_t *dev, uint32_t offset, const void *buf, ui
     }
     if (len > total - offset)
     {
-        len = total - offset;
+        len = (uint32_t)(total - offset);
     }
 
-    memcpy(fb.addr + offset, buf, len);
+    memcpy(fb.addr + (uint32_t)offset, buf, len);
     return len;
 }
 

@@ -51,6 +51,7 @@ struct stat
     uid_t st_uid;
     gid_t st_gid;
     dev_t st_rdev;
+    unsigned int __st_pad; // puts st_size on 8 bytes on both architectures
     off_t st_size;
     blksize_t st_blksize;
     blkcnt_t st_blocks;
