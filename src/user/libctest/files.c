@@ -12,7 +12,9 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/wait.h>
@@ -291,6 +293,59 @@ static void check_truncate(const char *dir)
     CHECK(unlink(path) == 0);
 }
 
+/** a file past 4 GiB on ext2: offsets, sizes and stdio positions are 64-bit */
+static void test_large_file(void)
+{
+    const char *path = "/libctest-large";
+    const off_t far = (off_t)5 << 30;
+    int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0644);
+    CHECK(fd >= 0);
+    // one byte at 5 GiB: the rest is a hole and takes no disk space
+    CHECK(lseek(fd, far, SEEK_SET) == far);
+    CHECK(write(fd, "z", 1) == 1);
+    CHECK(lseek(fd, 0, SEEK_CUR) == far + 1);
+    CHECK(lseek(fd, -1, SEEK_END) == far);
+    struct stat st;
+    CHECK(fstat(fd, &st) == 0 && st.st_size == far + 1);
+    char c = 0;
+    CHECK(pread(fd, &c, 1, far) == 1 && c == 'z');
+    CHECK(pwrite(fd, "w", 1, far + 1) == 1);
+    CHECK(pread(fd, &c, 1, far - 1) == 1 && c == 0);
+    CHECK(ftruncate(fd, far * 2) == 0 && fstat(fd, &st) == 0 && st.st_size == far * 2);
+    CHECK(lseek(fd, -1, SEEK_SET) == -1 && errno == EINVAL);
+    close(fd);
+
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    if (f)
+    {
+        CHECK(fseeko(f, far, SEEK_SET) == 0 && fgetc(f) == 'z' && ftello(f) == far + 1);
+        fpos_t pos;
+        CHECK(fgetpos(f, &pos) == 0 && pos == far + 1);
+        CHECK(fseek(f, 3, SEEK_SET) == 0 && fsetpos(f, &pos) == 0 && fgetc(f) == 'w');
+        if (sizeof(long) < sizeof(off_t))
+        {
+            CHECK(ftell(f) == -1 && errno == EOVERFLOW);
+        }
+        else
+        {
+            CHECK(ftell(f) == (long)(far + 2));
+        }
+        fclose(f);
+    }
+    CHECK(truncate(path, 0) == 0 && stat(path, &st) == 0 && st.st_size == 0);
+    CHECK(unlink(path) == 0);
+}
+
+/** mmap takes only an offset that is a whole number of pages */
+static void test_mmap_offset(void)
+{
+    int fd = open("/dev/zero", O_RDONLY);
+    CHECK(mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, 100) == MAP_FAILED && errno == EINVAL);
+    CHECK(mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, -4096) == MAP_FAILED && errno == EINVAL);
+    close(fd);
+}
+
 /** flock: shared and exclusive locks between open files */
 static void test_flock(void)
 {
@@ -507,6 +562,8 @@ void test_files(void)
     test_flock();
     check_truncate("");
     check_truncate("/tmp");
+    test_large_file();
+    test_mmap_offset();
     check_times("");
     check_times("/tmp");
     test_at_calls();

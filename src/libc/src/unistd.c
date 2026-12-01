@@ -395,9 +395,13 @@ int dup2(int old_fd, int new_fd)
     return ret;
 }
 
+// a 64-bit offset goes to the kernel as two 32-bit halves, low first
+#define OFFSET_LOW(o) ((long)(unsigned int)(o))
+#define OFFSET_HIGH(o) ((long)(unsigned int)((unsigned long long)(o) >> 32))
+
 int ftruncate(int fd, off_t length)
 {
-    int ret = _syscall(SYS_FTRUNCATE, fd, (long)length, 0, 0, 0);
+    int ret = _syscall(SYS_FTRUNCATE, fd, OFFSET_LOW(length), OFFSET_HIGH(length), 0, 0);
     if (ret < 0)
     {
         errno = -ret;
@@ -418,15 +422,17 @@ int truncate(const char *path, off_t length)
     return ret;
 }
 
-int lseek(int fd, int offset, int whence)
+off_t lseek(int fd, off_t offset, int whence)
 {
-    int ret = _syscall(SYS_LSEEK, fd, offset, whence, 0, 0);
+    off_t result;
+    int ret = _syscall(SYS_LSEEK, fd, OFFSET_LOW(offset), OFFSET_HIGH(offset), whence,
+                       (long)&result);
     if (ret < 0)
     {
         errno = -ret;
         return -1;
     }
-    return ret;
+    return result;
 }
 
 /**
@@ -481,14 +487,16 @@ int rename(const char *old_path, const char *new_path)
     return check(_syscall(SYS_RENAME, (long)old_path, (long)new_path, 0, 0, 0));
 }
 
-ssize_t pread(int fd, void *buf, size_t count, int offset)
+ssize_t pread(int fd, void *buf, size_t count, off_t offset)
 {
-    return check(_syscall(SYS_PREAD, fd, (long)buf, (long)count, offset, 0));
+    return check(_syscall(SYS_PREAD, fd, (long)buf, (long)count, OFFSET_LOW(offset),
+                          OFFSET_HIGH(offset)));
 }
 
-ssize_t pwrite(int fd, const void *buf, size_t count, int offset)
+ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
 {
-    return check(_syscall(SYS_PWRITE, fd, (long)buf, (long)count, offset, 0));
+    return check(_syscall(SYS_PWRITE, fd, (long)buf, (long)count, OFFSET_LOW(offset),
+                          OFFSET_HIGH(offset)));
 }
 
 int fsync(int fd)

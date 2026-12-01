@@ -124,8 +124,8 @@ int faccessat(int dirfd, const char *path, int mode, int flags);
  * read or write at an offset, without moving the file offset.
  * @return bytes transferred, or -1 (errno set; ESPIPE for a pipe).
  */
-ssize_t pread(int fd, void *buf, size_t count, int offset);
-ssize_t pwrite(int fd, const void *buf, size_t count, int offset);
+ssize_t pread(int fd, void *buf, size_t count, off_t offset);
+ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset);
 
 /**
  * write an open file's data to disk.
@@ -396,9 +396,9 @@ int truncate(const char *path, off_t length);
  * @param fd file descriptor.
  * @param offset byte offset.
  * @param whence SEEK_SET (from start), SEEK_CUR (from current), SEEK_END (from end).
- * @return new cursor position, or -1 on error.
+ * @return new cursor position, or -1 on error (errno set).
  */
-int lseek(int fd, int offset, int whence);
+off_t lseek(int fd, off_t offset, int whence);
 
 // sysconf names
 #define _SC_ARG_MAX          0

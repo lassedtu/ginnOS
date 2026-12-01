@@ -3,6 +3,7 @@
 
 #include "errno.h"
 #include "fcntl.h"
+#include "limits.h"
 #include "stdlib.h"
 #include "string.h"
 #include "termios.h"
@@ -125,16 +126,16 @@ static ssize_t raw_write(FILE *stream, const void *data, size_t n)
     return (ssize_t)n;
 }
 
-static long raw_seek(FILE *stream, long offset, int whence)
+static off_t raw_seek(FILE *stream, off_t offset, int whence)
 {
     if (!stream->memory)
-        return lseek(stream->fd, (int)offset, whence);
-    long base = whence == SEEK_SET   ? 0
-                : whence == SEEK_CUR ? (long)stream->memory_pos
-                                     : (long)stream->memory_len;
-    long position = base + offset;
+        return lseek(stream->fd, offset, whence);
+    off_t base = whence == SEEK_SET   ? 0
+                 : whence == SEEK_CUR ? (off_t)stream->memory_pos
+                                      : (off_t)stream->memory_len;
+    off_t position = base + offset;
     if (whence < SEEK_SET || whence > SEEK_END || position < 0 ||
-        position > (long)stream->memory_size)
+        position > (off_t)stream->memory_size)
     {
         errno = EINVAL;
         return -1;
@@ -210,7 +211,7 @@ static void drop_read_buffer(FILE *stream)
 {
     size_t unread = stream->read_len - stream->read_pos;
     if (unread > 0)
-        raw_seek(stream, -(long)unread, SEEK_CUR);
+        raw_seek(stream, -(off_t)unread, SEEK_CUR);
     stream->read_pos = stream->read_len = 0;
     stream->unget = EOF;
 }
@@ -885,7 +886,7 @@ int fileno(FILE *stream)
     return stream->fd;
 }
 
-static int fseek_body(FILE *stream, long offset, int whence)
+static int fseek_body(FILE *stream, off_t offset, int whence)
 {
     fflush(stream);
     stream->unget = EOF;
@@ -895,7 +896,7 @@ static int fseek_body(FILE *stream, long offset, int whence)
     return 0;
 }
 
-int fseek(FILE *stream, long offset, int whence)
+int fseeko(FILE *stream, off_t offset, int whence)
 {
     lock_stream(stream);
     int result = fseek_body(stream, offset, whence);
@@ -903,34 +904,55 @@ int fseek(FILE *stream, long offset, int whence)
     return result;
 }
 
-static long ftell_body(FILE *stream)
+int fseek(FILE *stream, long offset, int whence)
 {
-    long position = raw_seek(stream, 0, SEEK_CUR);
+    return fseeko(stream, offset, whence);
+}
+
+static off_t ftell_body(FILE *stream)
+{
+    off_t position = raw_seek(stream, 0, SEEK_CUR);
     if (position < 0)
         return -1;
-    position += (long)stream->write_len;
-    position -= (long)(stream->read_len - stream->read_pos);
+    position += (off_t)stream->write_len;
+    position -= (off_t)(stream->read_len - stream->read_pos);
     if (stream->unget != EOF)
         position--;
     return position;
 }
 
-long ftell(FILE *stream)
+off_t ftello(FILE *stream)
 {
     lock_stream(stream);
-    long result = ftell_body(stream);
+    off_t result = ftell_body(stream);
     unlock_stream(stream);
     return result;
 }
 
-int fseeko(FILE *stream, off_t offset, int whence)
+long ftell(FILE *stream)
 {
-    return fseek(stream, (long)offset, whence);
+    off_t position = ftello(stream);
+    // long is 32 bits on i686
+    if (position > LONG_MAX)
+    {
+        errno = EOVERFLOW;
+        return -1;
+    }
+    return (long)position;
 }
 
-off_t ftello(FILE *stream)
+int fgetpos(FILE *stream, fpos_t *pos)
 {
-    return (off_t)ftell(stream);
+    off_t position = ftello(stream);
+    if (position < 0)
+        return -1;
+    *pos = position;
+    return 0;
+}
+
+int fsetpos(FILE *stream, const fpos_t *pos)
+{
+    return fseeko(stream, *pos, SEEK_SET);
 }
 
 void rewind(FILE *stream)

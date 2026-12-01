@@ -90,11 +90,17 @@ int putchar(int c);
 int fputs(const char *s, FILE *stream);
 int puts(const char *s);
 
-// position and state
+// a position in a stream (fgetpos, fsetpos)
+typedef off_t fpos_t;
+
+// position and state. fseek and ftell use long, which is 32 bits on i686:
+// past 2 GiB they fail with EOVERFLOW; fseeko and ftello do not.
 int fseek(FILE *stream, long offset, int whence);
 long ftell(FILE *stream);
 int fseeko(FILE *stream, off_t offset, int whence);
 off_t ftello(FILE *stream);
+int fgetpos(FILE *stream, fpos_t *pos);
+int fsetpos(FILE *stream, const fpos_t *pos);
 void rewind(FILE *stream);
 int feof(FILE *stream);
 int ferror(FILE *stream);
