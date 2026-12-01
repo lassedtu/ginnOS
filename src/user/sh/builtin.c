@@ -2,7 +2,8 @@
  * @file builtin.c
  * @brief Built-in shell commands.
  *
- * This file implements the built-in commands for the shell, such as `cd` and `exit`. Built-in commands are executed directly by the shell without invoking external programs.
+ * the commands that the shell runs itself, such as cd and exit. each
+ * returns its exit status.
  */
 
 #include "builtin.h"
@@ -10,6 +11,8 @@
 #include "env.h"
 #include "jobs.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -24,30 +27,42 @@ typedef struct
 
 static builtin_entry_t builtins[];
 
+extern int shell_last_exit_code;
+
 static int builtin_cd(token_list_t *tokens)
 {
     const char *path;
 
     if (tokens->count < 2)
-        path = "/";
+    {
+        path = env_get("HOME");
+        if (!path)
+        {
+            path = "/";
+        }
+    }
     else
+    {
         path = tokens->tokens[1];
+    }
 
     if (chdir(path) < 0)
-        printf("cd: %s: no such directory\n", path);
-
-    return 1;
+    {
+        fprintf(stderr, "cd: %s: %s\n", path, strerror(errno));
+        return 1;
+    }
+    return 0;
 }
 
 static int builtin_exit(token_list_t *tokens)
 {
-    int code = 0;
-
+    // without an argument, the status of the last command
+    int code = shell_last_exit_code;
     if (tokens->count >= 2)
+    {
         code = atoi(tokens->tokens[1]);
-
+    }
     exit(code);
-    return 1; // unreachable
 }
 
 static int builtin_history(token_list_t *tokens)
@@ -62,7 +77,7 @@ static int builtin_history(token_list_t *tokens)
             printf(" %d  %s\n", i + 1, entry);
     }
 
-    return 1;
+    return 0;
 }
 
 static int builtin_export(token_list_t *tokens)
@@ -79,7 +94,7 @@ static int builtin_export(token_list_t *tokens)
             if (env_get_by_index(i, key, val) == 0)
                 printf("export %s=\"%s\"\n", key, val);
         }
-        return 1;
+        return 0;
     }
 
     // parse each argument as KEY=VALUE or KEY
@@ -102,21 +117,21 @@ static int builtin_export(token_list_t *tokens)
         }
     }
 
-    return 1;
+    return 0;
 }
 
 static int builtin_unset(token_list_t *tokens)
 {
     if (tokens->count < 2)
     {
-        printf("unset: usage: unset <name> [name...]\n");
-        return 1;
+        fprintf(stderr, "unset: usage: unset <name> [name...]\n");
+        return 2;
     }
 
     for (int i = 1; i < tokens->count; i++)
         env_unset(tokens->tokens[i]);
 
-    return 1;
+    return 0;
 }
 
 static int builtin_env(token_list_t *tokens)
@@ -132,11 +147,12 @@ static int builtin_env(token_list_t *tokens)
             printf("%s=%s\n", key, val);
     }
 
-    return 1;
+    return 0;
 }
 
 static int builtin_printenv(token_list_t *tokens)
 {
+    int status = 0;
     if (tokens->count < 2)
     {
         // no args: same as env
@@ -157,20 +173,27 @@ static int builtin_printenv(token_list_t *tokens)
         {
             const char *val = env_get(tokens->tokens[i]);
             if (val)
+            {
                 printf("%s\n", val);
+            }
+            else
+            {
+                status = 1;
+            }
         }
     }
 
-    return 1;
+    return status;
 }
 
 static int builtin_which(token_list_t *tokens)
 {
     if (tokens->count < 2)
     {
-        printf("which: usage: which <command> [command...]\n");
-        return 1;
+        fprintf(stderr, "which: usage: which <command> [command...]\n");
+        return 2;
     }
+    int status = 0;
 
     const char *path_var = env_get("PATH");
     if (!path_var || path_var[0] == '\0')
@@ -232,30 +255,41 @@ static int builtin_which(token_list_t *tokens)
         }
 
         if (!found)
-            printf("%s not found\n", cmd);
+        {
+            fprintf(stderr, "%s not found\n", cmd);
+            status = 1;
+        }
     }
 
-    return 1;
+    return status;
 }
 
 static int builtin_jobs(token_list_t *tokens)
 {
-    return jobs_builtin_jobs(tokens->count, tokens->tokens);
+    shell_last_exit_code = 0;
+    jobs_builtin_jobs(tokens->count, tokens->tokens);
+    return shell_last_exit_code;
 }
 
 static int builtin_fg(token_list_t *tokens)
 {
-    return jobs_builtin_fg(tokens->count, tokens->tokens);
+    shell_last_exit_code = 0;
+    jobs_builtin_fg(tokens->count, tokens->tokens);
+    return shell_last_exit_code;
 }
 
 static int builtin_bg(token_list_t *tokens)
 {
-    return jobs_builtin_bg(tokens->count, tokens->tokens);
+    shell_last_exit_code = 0;
+    jobs_builtin_bg(tokens->count, tokens->tokens);
+    return shell_last_exit_code;
 }
 
 static int builtin_kill(token_list_t *tokens)
 {
-    return jobs_builtin_kill(tokens->count, tokens->tokens);
+    shell_last_exit_code = 0;
+    jobs_builtin_kill(tokens->count, tokens->tokens);
+    return shell_last_exit_code;
 }
 
 // table of built-in commands
@@ -275,15 +309,28 @@ static builtin_entry_t builtins[] = {
     {0, 0},
 };
 
-int builtin_run(token_list_t *tokens)
+/**
+ * the builtin with this name, or NULL.
+ */
+static const builtin_entry_t *find(const char *name)
 {
-    const char *cmd = tokens->tokens[0];
-
     for (int i = 0; builtins[i].name; i++)
     {
-        if (strcmp(cmd, builtins[i].name) == 0)
-            return builtins[i].fn(tokens);
+        if (strcmp(name, builtins[i].name) == 0)
+        {
+            return &builtins[i];
+        }
     }
+    return NULL;
+}
 
-    return 0;
+bool builtin_is(const char *name)
+{
+    return find(name) != NULL;
+}
+
+int builtin_call(token_list_t *words)
+{
+    const builtin_entry_t *b = find(words->tokens[0]);
+    return b ? b->fn(words) : 127;
 }

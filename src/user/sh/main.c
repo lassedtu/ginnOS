@@ -8,8 +8,7 @@
 #include "sh.h"
 #include "tokenizer.h"
 #include "builtin.h"
-#include "execute.h"
-#include "expand.h"
+#include "list.h"
 #include "line.h"
 #include "history.h"
 #include "env.h"
@@ -22,6 +21,7 @@ static char cwd_buf[CWD_MAX];
 
 // global shell state used by expand.c and execute.c
 int shell_last_exit_code = 0;
+int shell_last_background_pid = 0; // $!
 
 int format_prompt(char *buf, int size)
 {
@@ -52,21 +52,13 @@ static int prompt_len(void)
 }
 
 /**
- * run one command line: variables, then a builtin or a program.
+ * run one command line.
  */
 static void run_line(char *line)
 {
-    token_list_t tokens;
+    static token_list_t tokens;
     tokenize(line, &tokens);
-    if (tokens.count == 0)
-        return;
-
-    // expand variables ($VAR, ${VAR}, $?, $$)
-    expand_variables(&tokens);
-
-    // try builtins first, then an external command
-    if (!builtin_run(&tokens))
-        execute(&tokens);
+    list_run(&tokens);
 }
 
 int main(int argc, char **argv)

@@ -1,163 +1,158 @@
 /**
  * @file expand.c
- * @brief Variable expansion for shell tokens.
+ * @brief Variable expansion for shell words.
  *
- * the words of a command get their variables replaced: $NAME and ${NAME}
- * (the environment), $? (the last exit status) and $$ (the shell's pid).
- * it runs after the quotes are removed, so $ in single quotes is
- * replaced too (a known gap).
+ * a word gets its variables replaced: $NAME and ${NAME} (the environment),
+ * $? (the last exit status), $$ (the shell's pid) and $! (the pid of the
+ * last background job). it runs after the quotes are removed, so $ in
+ * single quotes is replaced too (a known gap, shell-plan.md S2).
  */
 
 #include "expand.h"
 #include "env.h"
 
-#include <string.h>
+#include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
-// external state from shell main
 extern int shell_last_exit_code;
+extern int shell_last_background_pid;
 
-// the expanded tokens, one after the other
+// the expanded words of one command, one after the other
 #define EXPAND_MAX 16384
 static char expand_buf[EXPAND_MAX];
+static int expand_used;
 
-/**
- * check if a character is valid in a variable name.
- */
-static int is_var_char(char c)
+typedef struct
 {
-    return (c >= 'a' && c <= 'z') ||
-           (c >= 'A' && c <= 'Z') ||
-           (c >= '0' && c <= '9') ||
+    char *out;
+    int length;
+    int room;
+    bool full; // the result did not fit
+} output_t;
+
+static void put(output_t *o, const char *text, int len)
+{
+    if (o->length + len >= o->room)
+    {
+        o->full = true;
+        return;
+    }
+    memcpy(o->out + o->length, text, (size_t)len);
+    o->length += len;
+}
+
+static void put_number(output_t *o, int value)
+{
+    char text[16];
+    int len = snprintf(text, sizeof(text), "%d", value);
+    put(o, text, len);
+}
+
+static bool is_name_char(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
            c == '_';
 }
 
 /**
- * simple integer to string.
+ * put the value of the variable name (length len) into the output.
  */
-static void int_to_str(int val, char *buf, int bufsize)
+static void put_variable(output_t *o, const char *name, int len)
 {
-    int neg = 0;
-    char tmp[16];
-    int i = 0;
-
-    if (val < 0)
+    char key[ENV_KEY_MAX];
+    if (len >= ENV_KEY_MAX)
     {
-        neg = 1;
-        val = -val;
+        return; // no variable has a name this long
     }
-
-    do
+    memcpy(key, name, (size_t)len);
+    key[len] = '\0';
+    const char *value = env_get(key);
+    if (value)
     {
-        tmp[i++] = (char)('0' + val % 10);
-        val /= 10;
-    } while (val > 0 && i < 15);
-
-    int out = 0;
-    if (neg && out < bufsize - 1)
-        buf[out++] = '-';
-
-    while (i > 0 && out < bufsize - 1)
-        buf[out++] = tmp[--i];
-
-    buf[out] = '\0';
+        put(o, value, (int)strlen(value));
+    }
 }
 
 /**
- * expand a single token, writing result into out_buf.
- * @return length of expanded string.
+ * expand one $ reference at in (after the $).
+ * @return where the input continues.
  */
-static int expand_token(const char *in, char *out, int out_size)
+static const char *expand_reference(output_t *o, const char *in)
 {
-    int oi = 0;
-
-    while (*in && oi < out_size - 1)
+    if (*in == '?')
     {
-        if (*in == '$')
+        put_number(o, shell_last_exit_code);
+        return in + 1;
+    }
+    if (*in == '$')
+    {
+        put_number(o, getpid());
+        return in + 1;
+    }
+    if (*in == '!')
+    {
+        if (shell_last_background_pid > 0)
+        {
+            put_number(o, shell_last_background_pid);
+        }
+        return in + 1;
+    }
+    if (*in == '{')
+    {
+        const char *end = strchr(in, '}');
+        if (!end)
+        {
+            put(o, "${", 2); // not a reference: keep it as it is
+            return in + 1;
+        }
+        put_variable(o, in + 1, (int)(end - in - 1));
+        return end + 1;
+    }
+    if (is_name_char(*in))
+    {
+        const char *start = in;
+        while (is_name_char(*in))
         {
             in++;
-
-            if (*in == '?')
-            {
-                // $?: last exit code
-                in++;
-                char tmp[16];
-                int_to_str(shell_last_exit_code, tmp, sizeof(tmp));
-                for (int j = 0; tmp[j] && oi < out_size - 1; j++)
-                    out[oi++] = tmp[j];
-            }
-            else if (*in == '$')
-            {
-                // $$: shell PID
-                in++;
-                char tmp[16];
-                int_to_str(getpid(), tmp, sizeof(tmp));
-                for (int j = 0; tmp[j] && oi < out_size - 1; j++)
-                    out[oi++] = tmp[j];
-            }
-            else if (*in == '{')
-            {
-                // ${VAR}: braced variable
-                in++; // skip {
-                char varname[ENV_KEY_MAX];
-                int vi = 0;
-                while (*in && *in != '}' && vi < ENV_KEY_MAX - 1)
-                    varname[vi++] = *in++;
-                varname[vi] = '\0';
-                if (*in == '}')
-                    in++; // skip }
-
-                const char *val = env_get(varname);
-                if (val)
-                {
-                    for (int j = 0; val[j] && oi < out_size - 1; j++)
-                        out[oi++] = val[j];
-                }
-            }
-            else if (is_var_char(*in))
-            {
-                // $VAR: unbraced variable
-                char varname[ENV_KEY_MAX];
-                int vi = 0;
-                while (is_var_char(*in) && vi < ENV_KEY_MAX - 1)
-                    varname[vi++] = *in++;
-                varname[vi] = '\0';
-
-                const char *val = env_get(varname);
-                if (val)
-                {
-                    for (int j = 0; val[j] && oi < out_size - 1; j++)
-                        out[oi++] = val[j];
-                }
-            }
-            else
-            {
-                // lone $: output literally
-                out[oi++] = '$';
-            }
         }
-        else
-        {
-            out[oi++] = *in++;
-        }
+        put_variable(o, start, (int)(in - start));
+        return in;
     }
-
-    out[oi] = '\0';
-    return oi;
+    put(o, "$", 1); // a $ alone is a $
+    return in;
 }
 
-void expand_variables(token_list_t *tokens)
+void expand_reset(void)
 {
-    int used = 0;
-    for (int i = 0; i < tokens->count; i++)
+    expand_used = 0;
+}
+
+char *expand_word(char *word)
+{
+    if (!strchr(word, '$'))
     {
-        // only expand if the token contains a $ (and while there is room)
-        if (strchr(tokens->tokens[i], '$') && used < EXPAND_MAX - 1)
+        return word;
+    }
+    output_t o = {expand_buf + expand_used, 0, EXPAND_MAX - expand_used, false};
+    const char *in = word;
+    while (*in && !o.full)
+    {
+        const char *dollar = strchr(in, '$');
+        int plain = dollar ? (int)(dollar - in) : (int)strlen(in);
+        put(&o, in, plain);
+        in += plain;
+        if (*in == '$')
         {
-            char *out = expand_buf + used;
-            used += expand_token(tokens->tokens[i], out, EXPAND_MAX - used) + 1;
-            tokens->tokens[i] = out;
+            in = expand_reference(&o, in + 1);
         }
     }
+    if (o.full)
+    {
+        return NULL;
+    }
+    o.out[o.length] = '\0';
+    expand_used += o.length + 1;
+    return o.out;
 }
