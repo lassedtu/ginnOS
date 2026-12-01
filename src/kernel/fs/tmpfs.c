@@ -588,7 +588,7 @@ static kerr_t tmpfs_truncate(fs_file_t *file, uint64_t length)
     kerr_t err = KERR_OK;
     if (length > node->size)
     {
-        if (reserve(node, length))
+        if (reserve(node, (uint32_t)length)) // at most TMPFS_MAX_BYTES (checked above)
         {
             memset(node->data + node->size, 0, (uint32_t)length - node->size);
         }

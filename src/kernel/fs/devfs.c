@@ -167,7 +167,7 @@ static kerr_t devfs_read_entry(fs_file_t *file, fs_dirent_t *entry_out)
     if (file->fs_data == &pts_dir)
     {
         // the pairs that exist; fs_pos is the next number to look at
-        uint32_t index = file->fs_pos;
+        uint32_t index = (uint32_t)file->fs_pos; // in a directory, an entry number
         if (!pty_next(&index))
         {
             return KERR_NOENT;
@@ -182,7 +182,7 @@ static kerr_t devfs_read_entry(fs_file_t *file, fs_dirent_t *entry_out)
     else
     {
         // the registered devices, then the pts directory
-        dev = device_get(file->fs_pos);
+        dev = device_get((uint32_t)file->fs_pos);
         if (!dev && file->fs_pos == device_count())
         {
             dev = &pts_dir;
@@ -195,7 +195,7 @@ static kerr_t devfs_read_entry(fs_file_t *file, fs_dirent_t *entry_out)
         file->fs_pos++;
     }
 
-    entry_out->inode = file->fs_pos; // synthetic, 1-based; devfs has no inodes.
+    entry_out->inode = (uint32_t)file->fs_pos; // synthetic, 1-based; devfs has no inodes.
     entry_out->file_type = type;
     entry_out->size = 0;
     strncpy(entry_out->name, dev->name, sizeof(entry_out->name) - 1);

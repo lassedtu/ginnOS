@@ -390,7 +390,7 @@ static void set_entry(fs_dirent_t *entry, uint32_t inode, uint8_t type, const ch
 static kerr_t procfs_read_entry(fs_file_t *file, fs_dirent_t *entry_out)
 {
     procfs_node_t *node = file->fs_data;
-    uint32_t index = file->fs_pos;
+    uint32_t index = (uint32_t)file->fs_pos; // in a directory, an entry number
 
     if (node->kind == NODE_TEXT)
     {
