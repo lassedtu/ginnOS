@@ -263,9 +263,11 @@ int32_t netif_ioctl(uint32_t request, void *arg)
             r.value = (int32_t)n->mtu;
             break;
         case SIOCGIFFLAGS:
+        {
             uint32_t kind = n->loopback ? IFF_LOOPBACK : IFF_BROADCAST;
             r.flags = (int16_t)(IFF_UP | IFF_RUNNING | kind);
             break;
+        }
         case SIOCGIFHWADDR:
             memset(&r.addr, 0, sizeof(r.addr));
             r.addr.family = n->loopback ? ARPHRD_LOOPBACK : ARPHRD_ETHER;

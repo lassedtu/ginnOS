@@ -47,6 +47,12 @@ typedef struct
 void jobs_init(void);
 
 /**
+ * in a forked subshell (a list run in the background): no job control,
+ * and none of the parent's jobs.
+ */
+void jobs_subshell(void);
+
+/**
  * true if the shell does job control (an interactive shell; not "sh -c").
  */
 bool jobs_enabled(void);

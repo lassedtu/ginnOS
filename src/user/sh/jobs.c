@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 extern int shell_last_exit_code;
+extern int shell_last_background_pid;
 
 static job_t jobs[JOBS_MAX];
 static pid_t shell_pgid;
@@ -30,6 +31,12 @@ static bool job_control;
 bool jobs_enabled(void)
 {
     return job_control;
+}
+
+void jobs_subshell(void)
+{
+    job_control = false;
+    memset(jobs, 0, sizeof(jobs)); // the jobs of the parent are not ours
 }
 
 void jobs_init(void)
@@ -101,7 +108,13 @@ job_t *jobs_add(pid_t pgid, const pid_t *pids, int count, const char *command,
         strncpy(job->command, command, JOB_COMMAND_MAX - 1);
 
         if (!foreground)
-            printf("[%d] %d\n", job->id, pgid);
+        {
+            shell_last_background_pid = job->last_pid;
+            if (job_control)
+            {
+                printf("[%d] %d\n", job->id, pgid);
+            }
+        }
         return job;
     }
     return NULL;
@@ -197,7 +210,11 @@ void jobs_wait_foreground(job_t *job)
         shell_last_exit_code = exit_code_of(job->last_status);
         free_job(job);
     }
-    tcsetattr(0, TCSANOW, &shell_modes);
+    // without job control the shell never read its terminal settings
+    if (job_control)
+    {
+        tcsetattr(0, TCSANOW, &shell_modes);
+    }
 }
 
 void jobs_report(void)
