@@ -5,7 +5,9 @@
 # was started with.
 #
 # the pinned commit is fetched once with git. sbase is built without
-# changes, except that tftp is left out (it needs networking).
+# changes, except that tftp is left out (it needs networking) and ls -l
+# prints the size as uintmax_t (it cast to unsigned long, which is 32
+# bits on i686, so a file of 4 GiB or more showed a wrong size).
 #
 # usage: ports/sbase/build.sh <cross prefix> <source cache> <work> <root>
 #   <cross prefix>  the ginnOS toolchain, as /path/to/x86_64-ginnos-
@@ -49,6 +51,15 @@ cd "$work"
 rm -f tftp.c tftp.1
 grep -v '^	tftp\\$' Makefile > Makefile.new
 mv Makefile.new Makefile
+
+# ls -l: the size as uintmax_t
+sed 's/printf("%10lu ", (unsigned long)ent->size);/printf("%10ju ", (uintmax_t)ent->size);/' \
+    ls.c > ls.c.new
+grep -q '(uintmax_t)ent->size' ls.c.new || {
+    echo "sbase: the ls.c size line has changed; update the patch" >&2
+    exit 1
+}
+mv ls.c.new ls.c
 
 set -- CC="${cross}gcc" AR="${cross}ar" RANLIB="${cross}ranlib" YACC="$yacc" \
     CFLAGS="-std=c99 -Os" LDFLAGS="-static"
