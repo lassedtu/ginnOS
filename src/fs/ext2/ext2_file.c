@@ -22,7 +22,10 @@ uint64_t ext2_max_file_size(const ext2_volume_t *volume)
     uint64_t per_block = volume->block_size / sizeof(uint32_t);
     uint64_t blocks = EXT2_NDIR_BLOCKS + per_block + per_block * per_block +
                       per_block * per_block * per_block;
-    return blocks << volume->block_shift;
+    uint64_t mapped = blocks << volume->block_shift;
+    // i_blocks counts 512-byte sectors in 32 bits: 2 TiB of data at most
+    uint64_t counted = (uint64_t)UINT32_MAX * EXT2_SECTOR_SIZE;
+    return mapped < counted ? mapped : counted;
 }
 
 /**

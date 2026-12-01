@@ -218,8 +218,9 @@ uint64_t ext2_inode_size(const ext2_inode_t *inode);
 
 /**
  * the largest size a regular file can have on a volume: what the direct,
- * single, double and triple indirect blocks can map. on a revision 0
- * volume (no feature flags), 2 GiB - 1.
+ * single, double and triple indirect blocks can map, and at most what
+ * i_blocks can count (2 TiB). on a revision 0 volume (no feature flags),
+ * 2 GiB - 1.
  * @param volume the volume.
  * @return the size in bytes.
  */
