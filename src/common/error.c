@@ -21,6 +21,7 @@ const char *status_to_str(kerr_t err)
     case KERR_FAULT:    return "bad address";
     case KERR_NOTEMPTY: return "directory not empty";
     case KERR_LOOP:     return "too many symbolic links";
+    case KERR_FBIG:     return "file too large";
     }
     return "unknown error";
 }

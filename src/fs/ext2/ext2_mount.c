@@ -48,6 +48,7 @@ kerr_t ext2_initialize(ext2_volume_t *volume, block_device_t *disk)
     }
 
     volume->sectors_per_block = volume->block_size / EXT2_SECTOR_SIZE;
+    volume->block_shift = 10u + sb.s_log_block_size;
 
     if (volume->inode_size > EXT2_MAX_INODE_SIZE || volume->inode_size < 128u)
     {

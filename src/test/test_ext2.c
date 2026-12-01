@@ -320,3 +320,43 @@ KTEST(ext2_truncate_to_a_length)
 
     KEXPECT(kerr_ok(vfs_remove(TEST_FILE)));
 }
+
+KTEST(ext2_file_past_4_gib)
+{
+    // one byte at 5 GiB: the blocks before it are a hole, so the test
+    // needs only a few blocks of the disk
+    const uint64_t far = 5ull << 30;
+    vfs_file_t file;
+    vfs_remove(TEST_FILE);
+    KEXPECT(kerr_ok(vfs_create(TEST_FILE)));
+    KEXPECT(kerr_ok(vfs_open(TEST_FILE, &file)));
+    ext2_volume_t *volume = &file.mount->ext2;
+    uint32_t inode_number = file.file.ext2_file.inode;
+    vfs_close(&file);
+
+    KEXPECT(kerr_ok(ext2_write_file(volume, inode_number, far, 1, "x")));
+    ext2_inode_t inode;
+    KEXPECT(kerr_ok(ext2_read_inode(volume, inode_number, &inode)));
+    KEXPECT(ext2_inode_size(&inode) == far + 1);
+    KEXPECT(inode.i_blocks < 64); // the data block and its pointer tables
+    KEXPECT(volume->superblock.s_feature_ro_compat & EXT2_FEATURE_RO_COMPAT_LARGE_FILE);
+
+    char c[2] = {0, 0};
+    KEXPECT(kerr_ok(ext2_read_file(volume, inode_number, far, 1, c)));
+    KEXPECT_EQ(c[0], 'x');
+    KEXPECT(kerr_ok(ext2_read_file(volume, inode_number, far - 1, 1, c)));
+    KEXPECT_EQ(c[0], 0); // inside the hole
+
+    // past what the block tables can map: refused
+    uint64_t max = ext2_max_file_size(volume);
+    KEXPECT_EQ(ext2_write_file(volume, inode_number, max, 1, "x"), KERR_FBIG);
+    KEXPECT_EQ(ext2_truncate_file(volume, inode_number, max + 1), KERR_FBIG);
+
+    // cut back below 4 GiB: the high half of the size is gone
+    KEXPECT(kerr_ok(ext2_truncate_file(volume, inode_number, 10)));
+    KEXPECT(kerr_ok(ext2_read_inode(volume, inode_number, &inode)));
+    KEXPECT(ext2_inode_size(&inode) == 10);
+    KEXPECT_EQ(inode.i_dir_acl, 0);
+
+    KEXPECT(kerr_ok(vfs_remove(TEST_FILE)));
+}
