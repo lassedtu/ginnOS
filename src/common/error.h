@@ -29,6 +29,7 @@ typedef enum
     KERR_FAULT    = -14, // bad address (pointer validation failed)
     KERR_NOTEMPTY = -15, // directory not empty
     KERR_LOOP     = -16, // too many symbolic links in a path
+    KERR_NOEXEC   = -17, // not a program the kernel can start
 } kerr_t;
 
 /**

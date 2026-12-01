@@ -108,6 +108,7 @@ static inline int32_t kerr_to_errno(kerr_t err)
     case KERR_FAULT:    return -EFAULT;
     case KERR_NOTEMPTY: return -ENOTEMPTY;
     case KERR_LOOP:     return -ELOOP;
+    case KERR_NOEXEC:   return -ENOEXEC;
     }
     return -EINVAL;
 }

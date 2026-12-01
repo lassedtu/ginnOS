@@ -56,11 +56,14 @@ void usermode_reset_frame(struct registers *regs, uintptr_t entry, uintptr_t use
  * syscall frame returns into its entry point. pid, parent, cwd and fds stay
  * (except FD_CLOEXEC ones, which are closed).
  * @param regs the caller's syscall frame.
- * @param path absolute path of the ELF executable.
+ * a script that starts with "#!interpreter [arg]" runs as
+ * "interpreter [arg] path argv[1]...".
+ * @param path absolute path of the ELF executable or script.
  * @param argv NULL-terminated argument strings in kernel memory.
  * @param envp NULL-terminated environment strings in kernel memory.
- * @return KERR_OK, KERR_NOENT if the program cannot be loaded, KERR_PERM
- *         if the caller may not run it, or KERR_NOMEM.
+ * @return KERR_OK, KERR_NOENT if the file is not there, KERR_NOEXEC if it
+ *         is not an ELF executable or a script, KERR_PERM if the caller may
+ *         not run it, or KERR_NOMEM.
  */
 kerr_t exec_replace(struct registers *regs, const char *path, const char **argv,
                     const char **envp);
