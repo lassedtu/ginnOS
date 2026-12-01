@@ -766,8 +766,8 @@ static bool assign_in_table(ext2_volume_t *volume, ext2_inode_t *inode, uint32_t
 }
 
 /**
- * make sure the inode has its single (slot 12) or double (slot 13)
- * indirect table.
+ * make sure the inode has its single (slot 12), double (slot 13) or
+ * triple (slot 14) indirect table.
  */
 static bool ensure_table(ext2_volume_t *volume, ext2_inode_t *inode, uint32_t slot)
 {
@@ -786,11 +786,10 @@ static bool ensure_table(ext2_volume_t *volume, ext2_inode_t *inode, uint32_t sl
 
 /**
  * the physical block of a file's logical block, allocated if needed:
- * through the 12 direct pointers, the single-indirect table and the
- * double-indirect tables (files up to 64 MiB with 1 KiB blocks). the
- * caller writes the inode back afterwards.
- * @return false if the volume is full, the file would need the
- *         triple-indirect tables, or I/O failed.
+ * through the 12 direct pointers and the single, double and triple
+ * indirect tables. the caller writes the inode back afterwards.
+ * @return false if the volume is full, the index is past what the tables
+ *         can map, or I/O failed.
  */
 static bool assign_data_block(ext2_volume_t *volume, ext2_inode_t *inode, uint32_t logical_block_index, uint32_t *physical_block_out)
 {
@@ -841,10 +840,31 @@ static bool assign_data_block(ext2_volume_t *volume, ext2_inode_t *inode, uint32
                                physical_block_out);
     }
 
-    return false; // would need the triple-indirect tables
+    index -= pointers * pointers;
+    if (index / pointers / pointers < pointers)
+    {
+        if (!ensure_table(volume, inode, 14))
+        {
+            return false;
+        }
+        // each level reads its table into its own buffer
+        uint32_t middle;
+        uint32_t table;
+        if (!assign_in_table(volume, inode, inode->i_block[14], index / pointers / pointers,
+                             volume->buf_block4, &middle) ||
+            !assign_in_table(volume, inode, middle, (index / pointers) % pointers,
+                             volume->buf_block3, &table))
+        {
+            return false;
+        }
+        return assign_in_table(volume, inode, table, index % pointers, volume->buf_block2,
+                               physical_block_out);
+    }
+
+    return false; // past the triple-indirect tables
 }
 
-kerr_t ext2_write_file(ext2_volume_t *volume, uint32_t inode_number, uint32_t offset, uint32_t length, const void *buffer)
+kerr_t ext2_write_file(ext2_volume_t *volume, uint32_t inode_number, uint64_t offset, uint32_t length, const void *buffer)
 {
     ext2_inode_t inode;
     const uint8_t *src = (const uint8_t *)buffer;
