@@ -3,9 +3,10 @@
  * @brief Variable expansion for shell words.
  *
  * a word gets its variables replaced: $NAME and ${NAME} (the environment),
- * $? (the last exit status), $$ (the shell's pid) and $! (the pid of the
- * last background job). it runs after the quotes are removed, so $ in
- * single quotes is replaced too (a known gap, shell-plan.md S2).
+ * $? (the last exit status), $$ (the shell's pid), $! (the pid of the
+ * last background job), and the parameters of a script: $0 to $9, ${10},
+ * $# (how many), $* and $@ (all of them). a $ in single quotes or after a
+ * backslash comes from the tokenizer as LITERAL_DOLLAR and stays a $.
  */
 
 #include "expand.h"
@@ -13,6 +14,7 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -23,6 +25,11 @@ extern int shell_last_background_pid;
 #define EXPAND_MAX 16384
 static char expand_buf[EXPAND_MAX];
 static int expand_used;
+
+// the script's name ($0) and its parameters ($1...)
+static char *param_name = "sh";
+static char **params;
+static int param_count;
 
 typedef struct
 {
@@ -76,6 +83,51 @@ static void put_variable(output_t *o, const char *name, int len)
 }
 
 /**
+ * put all the parameters, with a space between them.
+ */
+static void put_all_params(output_t *o)
+{
+    for (int i = 0; i < param_count; i++)
+    {
+        if (i > 0)
+        {
+            put(o, " ", 1);
+        }
+        put(o, params[i], (int)strlen(params[i]));
+    }
+}
+
+/**
+ * put the parameter n ($0 is the name).
+ */
+static void put_param(output_t *o, int n)
+{
+    if (n == 0)
+    {
+        put(o, param_name, (int)strlen(param_name));
+    }
+    else if (n <= param_count)
+    {
+        put(o, params[n - 1], (int)strlen(params[n - 1]));
+    }
+}
+
+/**
+ * true if the name (length len) has only digits.
+ */
+static bool all_digits(const char *name, int len)
+{
+    for (int i = 0; i < len; i++)
+    {
+        if (name[i] < '0' || name[i] > '9')
+        {
+            return false;
+        }
+    }
+    return len > 0;
+}
+
+/**
  * expand one $ reference at in (after the $).
  * @return where the input continues.
  */
@@ -89,6 +141,21 @@ static const char *expand_reference(output_t *o, const char *in)
     if (*in == '$')
     {
         put_number(o, getpid());
+        return in + 1;
+    }
+    if (*in == '#')
+    {
+        put_number(o, param_count);
+        return in + 1;
+    }
+    if (*in == '*' || *in == '@')
+    {
+        put_all_params(o);
+        return in + 1;
+    }
+    if (*in >= '0' && *in <= '9')
+    {
+        put_param(o, *in - '0'); // $10 is $1 and a 0, as in POSIX
         return in + 1;
     }
     if (*in == '!')
@@ -107,7 +174,15 @@ static const char *expand_reference(output_t *o, const char *in)
             put(o, "${", 2); // not a reference: keep it as it is
             return in + 1;
         }
-        put_variable(o, in + 1, (int)(end - in - 1));
+        int len = (int)(end - in - 1);
+        if (all_digits(in + 1, len))
+        {
+            put_param(o, len > 4 ? -1 : atoi(in + 1));
+        }
+        else
+        {
+            put_variable(o, in + 1, len);
+        }
         return end + 1;
     }
     if (is_name_char(*in))
@@ -122,6 +197,34 @@ static const char *expand_reference(output_t *o, const char *in)
     }
     put(o, "$", 1); // a $ alone is a $
     return in;
+}
+
+void params_set(char *name, int count, char **args)
+{
+    param_name = name;
+    param_count = count;
+    params = args;
+}
+
+int params_shift(int n)
+{
+    if (n < 0 || n > param_count)
+    {
+        return -1;
+    }
+    params += n;
+    param_count -= n;
+    return 0;
+}
+
+int params_count(void)
+{
+    return param_count;
+}
+
+char *params_get(int n)
+{
+    return n >= 1 && n <= param_count ? params[n - 1] : NULL;
 }
 
 void expand_reset(void)

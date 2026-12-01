@@ -7,6 +7,7 @@
 #include "expand.h"
 
 #include <errno.h>
+#include <stdbool.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,19 +89,52 @@ bool pipeline_parse(const token_list_t *tokens, int start, int end, pipeline_t *
     return true;
 }
 
+/**
+ * expand the words of a command. the word $@ alone becomes one word for
+ * each parameter (none when there are no parameters).
+ */
+static bool expand_words(token_list_t *words)
+{
+    static token_list_t out;
+    out.count = 0;
+    for (int i = 0; i < words->count; i++)
+    {
+        if (strcmp(words->tokens[i], "$@") == 0)
+        {
+            int count = params_count();
+            if (out.count + count > TOKEN_MAX)
+            {
+                fprintf(stderr, "skl: the command has too many words\n");
+                return false;
+            }
+            for (int p = 1; p <= count; p++)
+            {
+                out.kinds[out.count] = TOK_WORD;
+                out.tokens[out.count++] = params_get(p);
+            }
+            continue;
+        }
+        char *word = expand_word(words->tokens[i]);
+        if (!word)
+        {
+            fprintf(stderr, "skl: the command is too long after its variables\n");
+            return false;
+        }
+        out.kinds[out.count] = TOK_WORD;
+        out.tokens[out.count++] = word;
+    }
+    *words = out;
+    return true;
+}
+
 bool pipeline_expand(pipeline_t *pipeline)
 {
     for (int s = 0; s < pipeline->count; s++)
     {
         pipeline_stage_t *stage = &pipeline->stages[s];
-        for (int i = 0; i < stage->words.count; i++)
+        if (!expand_words(&stage->words))
         {
-            stage->words.tokens[i] = expand_word(stage->words.tokens[i]);
-            if (!stage->words.tokens[i])
-            {
-                fprintf(stderr, "skl: the command is too long after its variables\n");
-                return false;
-            }
+            return false;
         }
         for (int i = 0; i < stage->redir_count; i++)
         {

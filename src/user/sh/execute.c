@@ -12,6 +12,7 @@
 #include "env.h"
 #include "jobs.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -144,14 +145,25 @@ static void exec_in_child(pipeline_stage_t *stage, const char *path)
         _exit(status);
     }
 
-    char *argv[TOKEN_MAX + 1];
+    // one more slot for the ENOEXEC case below
+    char *argv[TOKEN_MAX + 2];
+    argv[0] = "sh";
     for (int i = 0; i < stage->words.count; i++)
-        argv[i] = stage->words.tokens[i];
-    argv[stage->words.count] = NULL;
+    {
+        argv[i + 1] = stage->words.tokens[i];
+    }
+    argv[stage->words.count + 1] = NULL;
 
-    execve(path, argv, build_environment());
-    fprintf(stderr, "skl: %s: cannot execute\n", path);
-    _exit(126);
+    char **envp = build_environment();
+    execve(path, argv + 1, envp);
+    if (errno == ENOEXEC)
+    {
+        // a text file without "#!": run it as a shell script, as POSIX says
+        argv[1] = (char *)path;
+        execve("/bin/sh", argv, envp);
+    }
+    fprintf(stderr, "skl: %s: %s\n", path, strerror(errno));
+    _exit(errno == ENOENT ? 127 : 126);
 }
 
 /**
@@ -205,6 +217,9 @@ void execute_pipeline(pipeline_t *pipeline, int background, const char *command)
         }
     }
 
+    // a child must not write the output the shell has buffered again
+    fflush(stdout);
+    fflush(stderr);
     for (int i = 0; i < pipeline->count; i++)
     {
         pipeline_stage_t *stage = &pipeline->stages[i];

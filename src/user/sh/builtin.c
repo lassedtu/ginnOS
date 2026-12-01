@@ -7,6 +7,7 @@
  */
 
 #include "builtin.h"
+#include "expand.h"
 #include "history.h"
 #include "env.h"
 #include "jobs.h"
@@ -28,6 +29,7 @@ typedef struct
 static builtin_entry_t builtins[];
 
 extern int shell_last_exit_code;
+extern bool shell_errexit;
 
 static int builtin_cd(token_list_t *tokens)
 {
@@ -264,6 +266,39 @@ static int builtin_which(token_list_t *tokens)
     return status;
 }
 
+static int builtin_shift(token_list_t *tokens)
+{
+    int n = tokens->count >= 2 ? atoi(tokens->tokens[1]) : 1;
+    if (params_shift(n) < 0)
+    {
+        fprintf(stderr, "shift: cannot shift %s\n", tokens->count >= 2 ? tokens->tokens[1] : "1");
+        return 1;
+    }
+    return 0;
+}
+
+static int builtin_set(token_list_t *tokens)
+{
+    for (int i = 1; i < tokens->count; i++)
+    {
+        const char *arg = tokens->tokens[i];
+        if (strcmp(arg, "-e") == 0)
+        {
+            shell_errexit = true;
+        }
+        else if (strcmp(arg, "+e") == 0)
+        {
+            shell_errexit = false;
+        }
+        else
+        {
+            fprintf(stderr, "set: %s: unknown option (supported: -e, +e)\n", arg);
+            return 2;
+        }
+    }
+    return 0;
+}
+
 static int builtin_jobs(token_list_t *tokens)
 {
     shell_last_exit_code = 0;
@@ -306,6 +341,8 @@ static builtin_entry_t builtins[] = {
     {"env", builtin_env},
     {"printenv", builtin_printenv},
     {"which", builtin_which},
+    {"shift", builtin_shift},
+    {"set", builtin_set},
     {0, 0},
 };
 

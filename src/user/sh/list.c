@@ -24,10 +24,12 @@
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 extern int shell_last_exit_code;
+extern bool shell_errexit;
 
 // the text of a token for a message ("newline" at the end of the line)
 static const char *token_text(const token_list_t *t, int i)
@@ -184,8 +186,10 @@ static int run_in_shell(pipeline_stage_t *stage)
 
 /**
  * run the pipeline in the tokens start to end. sets shell_last_exit_code.
+ * @return true if it starts with ! (a failure then does not end the
+ *         shell under -e).
  */
-static void run_pipeline(const token_list_t *t, int start, int end, bool background)
+static bool run_pipeline(const token_list_t *t, int start, int end, bool background)
 {
     bool negate = t->kinds[start] == TOK_BANG;
     if (negate)
@@ -198,7 +202,7 @@ static void run_pipeline(const token_list_t *t, int start, int end, bool backgro
     if (!pipeline_parse(t, start, end, &pipeline) || !pipeline_expand(&pipeline))
     {
         shell_last_exit_code = 2;
-        return;
+        return negate;
     }
 
     pipeline_stage_t *first = &pipeline.stages[0];
@@ -218,6 +222,7 @@ static void run_pipeline(const token_list_t *t, int start, int end, bool backgro
     {
         shell_last_exit_code = shell_last_exit_code == 0 ? 1 : 0;
     }
+    return negate;
 }
 
 /**
@@ -241,6 +246,8 @@ static void run_and_or(const token_list_t *t, int start, int end);
  */
 static void run_in_background_shell(const token_list_t *t, int start, int end)
 {
+    fflush(stdout);
+    fflush(stderr);
     pid_t pid = fork();
     if (pid < 0)
     {
@@ -273,6 +280,8 @@ static void run_in_background_shell(const token_list_t *t, int start, int end)
 /**
  * run pipelines joined by && and || in the tokens start to end. a
  * pipeline after && runs if the last status is 0, after || if it is not.
+ * under -e, the shell ends when the last pipeline fails; a pipeline
+ * before && or || can fail, as in POSIX.
  */
 static void run_and_or(const token_list_t *t, int start, int end)
 {
@@ -280,7 +289,12 @@ static void run_and_or(const token_list_t *t, int start, int end)
     while (i < end)
     {
         int stop = pipeline_end(t, i, end);
-        run_pipeline(t, i, stop, false);
+        bool negated = run_pipeline(t, i, stop, false);
+        if (stop >= end && shell_errexit && !negated && shell_last_exit_code != 0)
+        {
+            fflush(stdout);
+            exit(shell_last_exit_code);
+        }
         // skip the pipelines that must not run; the status stays
         while (stop < end)
         {
