@@ -38,16 +38,24 @@ times in a row. The `history` command shows the list.
 The shell finds a command in the folders of `PATH`. The default `PATH`
 is `/bin`.
 
-Put spaces around `|`, `>`, `>>`, `<` and `&`. The shell splits a line
-only at spaces, so `ls|wc` is one word.
-
 | You type | Result |
 | --- | --- |
 | `ls -l /bin` | runs `ls` with two arguments |
-| `ls > files.txt` | writes the output to `files.txt` |
-| `ls >> files.txt` | adds the output to the end of `files.txt` |
-| `sort < files.txt` | reads the input from `files.txt` |
+| `ls >files.txt` | writes the output to `files.txt` |
+| `ls >>files.txt` | adds the output to the end of `files.txt` |
+| `sort <files.txt` | reads the input from `files.txt` |
+| `make 2>errors.txt` | writes the error output (descriptor 2) to `errors.txt` |
+| `make >log.txt 2>&1` | writes the output and the error output to `log.txt` |
+| `echo failed >&2` | writes to the error output |
 | `sleep 60 &` | runs the command in the background |
+| `cd /tmp; ls` | runs `cd`, then `ls` |
+| `make && ./run` | runs `./run` only if `make` succeeds (exit status 0) |
+| `test -d out \|\| mkdir out` | runs `mkdir` only if `test` fails |
+| `! grep -q x f && echo none` | `!` inverts the exit status of a pipeline |
+
+Spaces around the operators are optional: `ls|wc -l` is the same as
+`ls | wc -l`. A redirection applies to one command, and the shell does
+them from left to right, so `2>&1 >log.txt` sends errors to the terminal.
 
 A pipeline sends the output of one command into the next one:
 
@@ -55,13 +63,23 @@ A pipeline sends the output of one command into the next one:
 $ ls /bin | wc -l
 ```
 
+`&` runs everything before it, back to the last `;` or `&`, in the
+background: `sleep 1 && echo done &` is one background job.
+
+A line that ends with `|`, `&&`, `||` or `\` continues on the next line.
+The shell shows `> ` while it waits for the rest. `#` starts a comment
+that runs to the end of the line.
+
 ### Quotes
 
-- `"two words"` is one word. `$` in double quotes still expands.
-- `'two words'` is one word. The shell does not yet keep `$` in single
-  quotes as it is: `'$HOME'` also expands.
+- `"two words"` is one word. `$` in double quotes expands; `\$` gives a
+  plain `$`.
+- `'two words'` is one word, and everything in it stays as it is:
+  `'$HOME'` is the text `$HOME`.
 - `\` before a character keeps that character as it is, for example
-  `\ ` for a space.
+  `\ ` for a space or `\|` for a `|` that is not a pipe.
+
+Operators in quotes are text: `echo "a;b"` prints `a;b`.
 
 ### Variables
 
@@ -71,6 +89,7 @@ $ ls /bin | wc -l
 | `echo $NAME` or `echo ${NAME}` | the value of `NAME` |
 | `echo $?` | the exit status of the last command |
 | `echo $$` | the process ID of the shell |
+| `echo $!` | the process ID of the last background job |
 | `unset NAME` | removes `NAME` |
 | `env` or `printenv` | shows all variables |
 
@@ -95,26 +114,57 @@ next prompt.
 ## Built-in commands
 
 `cd`, `exit`, `history`, `export`, `unset`, `env`, `printenv`, `which`,
-`jobs`, `fg`, `bg` and `kill` are in the shell. All other commands are
-programs in `/bin`. `which <command>` tells which one a command is.
+`jobs`, `fg`, `bg`, `kill`, `shift` and `set` are in the shell. All other
+commands are programs in `/bin`. `which <command>` tells which one a
+command is.
+
+`cd` with no argument goes to `HOME`. `exit` with no argument ends the
+shell with the exit status of the last command.
 
 ## Scripts
 
-`sh -c '<command>'` runs one command line and stops. The shell also reads
-commands from a pipe or a file, one line at a time:
+A script is a text file of commands. Run it with `sh`, or give it a
+first line `#!/bin/sh` and make it executable:
 
 ```sh
-$ sh < commands.txt
+$ cat /home/user/greet
+#!/bin/sh
+echo "hello $1, you gave $# arguments"
+$ chmod +x /home/user/greet
+$ /home/user/greet world
+hello world, you gave 1 arguments
 ```
+
+| Form | Result |
+| --- | --- |
+| `sh file a b` | runs `file` with the arguments `a` and `b` |
+| `sh -c 'echo $1' name a` | runs one command line; `$0` is `name`, `$1` is `a` |
+| `sh <file` or `sh -s a b` | reads the commands from the input |
+| `sh -e file` | stops at the first command that fails |
+
+In a script:
+
+| You type | Result |
+| --- | --- |
+| `$0` | the name of the script |
+| `$1` to `$9`, `${10}` | the arguments |
+| `$#` | the number of arguments |
+| `"$@"` | each argument as its own word |
+| `$*` | all arguments as one word, with spaces between them |
+| `shift`, `shift 2` | removes the first argument, or the first two |
+| `set -e`, `set +e` | stops, or no longer stops, at a failed command |
+| `exit 3` | ends the script with exit status 3 |
+
+With `-e`, a failed command before `&&` or `||`, or after `!`, does not
+stop the script. A file without a `#!` line that is not a program also
+runs as a shell script.
 
 ## What the shell cannot do yet
 
-- `;`, `&&` and `||` between commands
-- script files as an argument (`sh script.sh`) and `#!` lines
 - `if`, `for`, `while`, `case` and functions
 - file name patterns such as `*.c`
-- `~` for the home folder (`cd` with no argument goes to `/`)
-- `2>` and other redirections of a numbered file descriptor
+- `~` for the home folder
 - `$(command)` and `` `command` ``
-- comments with `#`
 - `NAME=value` without `export`
+- here-documents (`<<`)
+- splitting the value of a variable into words
