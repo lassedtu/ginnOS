@@ -1,48 +1,69 @@
-// redir.h - redirection and pipe parsing for the shell
+/**
+ * @file redir.h
+ * @brief A pipeline and the redirections of its commands.
+ */
 
 #pragma once
 
 #include "sh.h"
 
-#define REDIR_NONE   0
-#define REDIR_OUT    1  // >  (truncate)
-#define REDIR_APPEND 2  // >> (append)
-#define REDIR_IN     3  // <
+#include <stdbool.h>
 
-#define PIPELINE_MAX 8  // maximum stages in a pipeline
+#define PIPELINE_MAX 8 // commands in one pipeline (a job has at most 8 processes)
+#define REDIR_MAX 8    // redirections on one command
 
-/**
- * redirection info extracted from a token list.
- */
+typedef enum
+{
+    REDIR_IN,     // n<file
+    REDIR_OUT,    // n>file (truncate)
+    REDIR_APPEND, // n>>file
+    REDIR_DUP,    // n>&m, n<&m: n becomes a copy of m
+    REDIR_CLOSE,  // n>&-, n<&-
+} redir_type_t;
+
 typedef struct
 {
-    int type;                // REDIR_NONE, REDIR_OUT, REDIR_APPEND, or REDIR_IN
-    char filename[128];      // target filename
+    int fd;            // the descriptor it changes
+    redir_type_t type;
+    char *target;      // the file, or the descriptor m as text
 } redir_t;
 
 /**
- * a single pipeline stage (one command with its args and redirections).
+ * one command of a pipeline: its words and its redirections, in the
+ * order they are done.
  */
 typedef struct
 {
-    token_list_t tokens;     // command + arguments (redirections stripped)
-    redir_t redir_in;        // input redirection (< file)
-    redir_t redir_out;       // output redirection (> file or >> file)
+    token_list_t words;
+    redir_t redirs[REDIR_MAX];
+    int redir_count;
 } pipeline_stage_t;
 
 /**
- * a complete pipeline (cmd1 | cmd2 | cmd3).
+ * a pipeline: cmd1 | cmd2 | cmd3.
  */
 typedef struct
 {
     pipeline_stage_t stages[PIPELINE_MAX];
-    int count;               // number of stages
+    int count;
 } pipeline_t;
 
 /**
- * parse a token list into a pipeline (splitting at | operators).
- * also extracts redirections (>, >>, <) from each stage.
- * @param tokens the full token list from the shell input.
- * @param pipeline output pipeline structure.
+ * make a pipeline from the tokens start to end (not included): words,
+ * pipes and redirections only (the syntax is already checked).
+ * @return false (with a message on stderr) when it has too many commands
+ *         or redirections.
  */
-void pipeline_parse(token_list_t *tokens, pipeline_t *pipeline);
+bool pipeline_parse(const token_list_t *tokens, int start, int end, pipeline_t *pipeline);
+
+/**
+ * expand the variables in the words and redirection targets.
+ * @return false (with a message on stderr) when they do not fit.
+ */
+bool pipeline_expand(pipeline_t *pipeline);
+
+/**
+ * do a command's redirections in this process.
+ * @return false (with a message on stderr) at the first that fails.
+ */
+bool redirections_apply(const pipeline_stage_t *stage);

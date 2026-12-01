@@ -2,14 +2,18 @@
  * @file execute.c
  * @brief Execute commands and pipelines.
  *
- * This file contains functions to execute commands and pipelines in the shell.
+ * a pipeline runs as a job: each command in a forked child, in one
+ * process group. a builtin in a pipeline or in the background runs in
+ * its child too.
  */
 
 #include "execute.h"
-#include "redir.h"
+#include "builtin.h"
 #include "env.h"
 #include "jobs.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -87,45 +91,6 @@ static int resolve_path(const char *cmd, char *out_path, int out_size)
 }
 
 /**
- * apply input/output redirections for the current process.
- * opens files and uses dup2 to redirect stdin/stdout.
- * @return 0 on success, -1 on failure.
- */
-static int apply_redirections(redir_t *redir_in, redir_t *redir_out)
-{
-    if (redir_in->type == REDIR_IN)
-    {
-        int fd = open(redir_in->filename, O_RDONLY);
-        if (fd < 0)
-        {
-            printf("skl: cannot open '%s' for input\n", redir_in->filename);
-            return -1;
-        }
-        dup2(fd, 0); // redirect stdin
-        close(fd);
-    }
-
-    if (redir_out->type == REDIR_OUT || redir_out->type == REDIR_APPEND)
-    {
-        // > truncates, >> appends; both create the file if needed
-        int flags = O_WRONLY | O_CREAT;
-        flags |= redir_out->type == REDIR_OUT ? O_TRUNC : O_APPEND;
-
-        int fd = open(redir_out->filename, flags, 0644);
-        if (fd < 0)
-        {
-            printf("skl: cannot open '%s' for output\n", redir_out->filename);
-            return -1;
-        }
-
-        dup2(fd, 1); // redirect stdout
-        close(fd);
-    }
-
-    return 0;
-}
-
-/**
  * build the environment for a program from the shell's variables, as
  * "KEY=VALUE" strings. runs in a forked child, so nothing is freed.
  * @return a NULL-terminated array, or NULL if memory ran out.
@@ -160,57 +125,65 @@ static char **build_environment(void)
 }
 
 /**
- * in a forked child: run a stage's command. never returns.
- * @param stage the stage (its argv and redirections).
- * @param path the resolved program path.
+ * in a forked child: do a command's redirections and run it. never
+ * returns.
+ * @param stage the command (its words and redirections).
+ * @param path the program path (unused for a builtin or an empty command).
  */
 static void exec_in_child(pipeline_stage_t *stage, const char *path)
 {
-    if (apply_redirections(&stage->redir_in, &stage->redir_out) < 0)
+    if (!redirections_apply(stage))
         _exit(1);
+    if (stage->words.count == 0)
+        _exit(0); // only redirections: they are done
 
-    char *argv[TOKEN_MAX + 1];
-    for (int i = 0; i < stage->tokens.count; i++)
-        argv[i] = stage->tokens.tokens[i];
-    argv[stage->tokens.count] = NULL;
+    if (builtin_is(stage->words.tokens[0]))
+    {
+        int status = builtin_call(&stage->words);
+        fflush(stdout);
+        fflush(stderr);
+        _exit(status);
+    }
 
-    execve(path, argv, build_environment());
-    fprintf(stderr, "skl: %s: cannot execute\n", path);
-    _exit(126);
+    // one more slot for the ENOEXEC case below
+    char *argv[TOKEN_MAX + 2];
+    argv[0] = "sh";
+    for (int i = 0; i < stage->words.count; i++)
+    {
+        argv[i + 1] = stage->words.tokens[i];
+    }
+    argv[stage->words.count + 1] = NULL;
+
+    char **envp = build_environment();
+    execve(path, argv + 1, envp);
+    if (errno == ENOEXEC)
+    {
+        // a text file without "#!": run it as a shell script, as POSIX says
+        argv[1] = (char *)path;
+        execve("/bin/sh", argv, envp);
+    }
+    fprintf(stderr, "skl: %s: %s\n", path, strerror(errno));
+    _exit(errno == ENOENT ? 127 : 126);
 }
 
 /**
- * resolve a stage's command to a program path, printing an error if there
- * is none.
- * @return 1 if found, 0 if not (or the stage is empty).
+ * find a command's program, printing an error if there is none. a
+ * builtin and an empty command need none.
+ * @return 1 if the command can run, 0 if not.
  */
 static int resolve_stage(pipeline_stage_t *stage, char *path)
 {
-    if (stage->tokens.count == 0)
-        return 0;
+    path[0] = '\0';
+    if (stage->words.count == 0 || builtin_is(stage->words.tokens[0]))
+        return 1;
 
-    const char *cmd = stage->tokens.tokens[0];
+    const char *cmd = stage->words.tokens[0];
     if (!resolve_path(cmd, path, PATH_BUF_SIZE))
     {
-        printf("%s: command not found\n", cmd);
+        fprintf(stderr, "skl: %s: command not found\n", cmd);
         return 0;
     }
     return 1;
-}
-
-/**
- * the command line of a pipeline, for the job table.
- */
-static void describe(token_list_t *tokens, int background, char *out, int size)
-{
-    int used = 0;
-    out[0] = '\0';
-    for (int i = 0; i < tokens->count && used < size - 1; i++)
-    {
-        used += snprintf(out + used, size - used, i ? " %s" : "%s", tokens->tokens[i]);
-    }
-    if (background && used < size - 3)
-        strcpy(out + used, " &");
 }
 
 /**
@@ -220,10 +193,8 @@ static void describe(token_list_t *tokens, int background, char *out, int size)
  * shell's own fds never change. a foreground job gets the terminal until
  * it ends or stops; a background job runs on.
  */
-static void execute_pipeline(pipeline_t *pipeline, int background, const char *command)
+void execute_pipeline(pipeline_t *pipeline, int background, const char *command)
 {
-    if (pipeline->count == 0)
-        return;
 
     pid_t children[PIPELINE_MAX];
     int child_count = 0;
@@ -235,7 +206,7 @@ static void execute_pipeline(pipeline_t *pipeline, int background, const char *c
     {
         if (pipe(pipe_fds[i]) < 0)
         {
-            printf("skl: failed to create pipe\n");
+            fprintf(stderr, "skl: cannot make a pipe\n");
             for (int j = 0; j < i; j++)
             {
                 close(pipe_fds[j][0]);
@@ -246,6 +217,9 @@ static void execute_pipeline(pipeline_t *pipeline, int background, const char *c
         }
     }
 
+    // a child must not write the output the shell has buffered again
+    fflush(stdout);
+    fflush(stderr);
     for (int i = 0; i < pipeline->count; i++)
     {
         pipeline_stage_t *stage = &pipeline->stages[i];
@@ -257,7 +231,7 @@ static void execute_pipeline(pipeline_t *pipeline, int background, const char *c
         pid_t child = fork();
         if (child < 0)
         {
-            printf("skl: fork failed\n");
+            fprintf(stderr, "skl: cannot start a process\n");
             continue;
         }
 
@@ -305,29 +279,9 @@ static void execute_pipeline(pipeline_t *pipeline, int background, const char *c
     job_t *job = jobs_add(pgid, children, child_count, command, !background);
     if (!job)
     {
-        printf("skl: too many jobs\n");
+        fprintf(stderr, "skl: too many jobs\n");
         return;
     }
     if (!background)
         jobs_wait_foreground(job);
-}
-
-void execute(token_list_t *tokens)
-{
-    // a trailing & runs the pipeline in the background
-    int background = 0;
-    if (tokens->count > 0 && strcmp(tokens->tokens[tokens->count - 1], "&") == 0)
-    {
-        background = 1;
-        tokens->count--;
-    }
-    if (tokens->count == 0)
-        return;
-
-    char command[JOB_COMMAND_MAX];
-    describe(tokens, background, command, sizeof(command));
-
-    pipeline_t pipeline;
-    pipeline_parse(tokens, &pipeline);
-    execute_pipeline(&pipeline, background, command);
 }

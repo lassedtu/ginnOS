@@ -216,8 +216,170 @@ static void end_other_threads(process_t *proc)
     }
 }
 
+// the longest "#!" line the kernel reads
+#define SCRIPT_LINE_MAX 128
+
+/**
+ * read the "#!" line at the start of a file.
+ * @param path the file.
+ * @param line SCRIPT_LINE_MAX bytes. receives the line, cut into the
+ *        interpreter and its argument.
+ * @param interp receives the interpreter path (in line).
+ * @param arg receives the one optional argument (in line), or NULL.
+ * @return KERR_OK for a script, KERR_NOEXEC when the file does not start
+ *         with "#!/" or the line is too long, KERR_NOENT if it cannot be
+ *         read.
+ */
+static kerr_t read_script_line(const char *path, char *line, char **interp, char **arg)
+{
+    vfs_file_t file;
+    if (kerr_failed(vfs_open(path, &file)))
+    {
+        return KERR_NOENT;
+    }
+    uint32_t got = vfs_read(&file, SCRIPT_LINE_MAX - 1, line);
+    vfs_close(&file);
+    line[got] = '\0';
+    if (got < 3 || line[0] != '#' || line[1] != '!')
+    {
+        return KERR_NOEXEC;
+    }
+
+    char *end = line;
+    while (*end && *end != '\n')
+    {
+        end++;
+    }
+    if (*end != '\n')
+    {
+        return KERR_NOEXEC; // the line does not fit
+    }
+    *end = '\0';
+    char *p = line + 2;
+    while (*p == ' ' || *p == '\t')
+    {
+        p++;
+    }
+    if (*p != '/')
+    {
+        return KERR_NOEXEC; // the interpreter must be an absolute path
+    }
+    *interp = p;
+    while (*p && *p != ' ' && *p != '\t')
+    {
+        p++;
+    }
+    *arg = NULL;
+    if (*p)
+    {
+        *p++ = '\0';
+        while (*p == ' ' || *p == '\t')
+        {
+            p++;
+        }
+        // as on Linux, the rest of the line is one argument
+        char *last = p + strlen(p);
+        while (last > p && (last[-1] == ' ' || last[-1] == '\t' || last[-1] == '\r'))
+        {
+            *--last = '\0';
+        }
+        *arg = *p ? p : NULL;
+    }
+    return KERR_OK;
+}
+
+/**
+ * true if the file starts with the ELF magic number.
+ */
+static bool is_elf(const char *path)
+{
+    vfs_file_t file;
+    if (kerr_failed(vfs_open(path, &file)))
+    {
+        return false;
+    }
+    uint8_t magic[4] = {0};
+    uint32_t got = vfs_read(&file, sizeof(magic), magic);
+    vfs_close(&file);
+    return got == sizeof(magic) && magic[0] == 0x7F && magic[1] == 'E' && magic[2] == 'L' &&
+           magic[3] == 'F';
+}
+
+static kerr_t exec_image(struct registers *regs, const char *path, const char **argv,
+                         const char **envp);
+
+/**
+ * start a script's interpreter, with the script's path as an argument.
+ */
+static kerr_t exec_script(struct registers *regs, const char *path, const char **argv,
+                          const char **envp)
+{
+    char line[SCRIPT_LINE_MAX];
+    char *interp;
+    char *arg;
+    kerr_t script = read_script_line(path, line, &interp, &arg);
+    if (kerr_failed(script))
+    {
+        return script;
+    }
+
+    int argc = 0;
+    while (argv && argv[argc])
+    {
+        argc++;
+    }
+    // interp [arg] path argv[1..] NULL
+    const char **new_argv = (const char **)kmalloc((size_t)(argc + 3) * sizeof(char *));
+    if (!new_argv)
+    {
+        return KERR_NOMEM;
+    }
+    int n = 0;
+    new_argv[n++] = interp;
+    if (arg)
+    {
+        new_argv[n++] = arg;
+    }
+    new_argv[n++] = path;
+    for (int i = 1; i < argc; i++)
+    {
+        new_argv[n++] = argv[i];
+    }
+    new_argv[n] = NULL;
+
+    // the interpreter must be a program: a script does not start a script
+    kerr_t ret = KERR_NOEXEC;
+    vfs_stat_t st;
+    if (kerr_ok(check_program(interp, &st)) && is_elf(interp))
+    {
+        ret = exec_image(regs, interp, new_argv, envp);
+    }
+    kfree(new_argv);
+    return ret;
+}
+
 kerr_t exec_replace(struct registers *regs, const char *path, const char **argv,
                     const char **envp)
+{
+    vfs_stat_t program;
+    kerr_t allowed = check_program(path, &program);
+    if (kerr_failed(allowed))
+    {
+        return allowed;
+    }
+    if (!is_elf(path))
+    {
+        return exec_script(regs, path, argv, envp);
+    }
+    return exec_image(regs, path, argv, envp);
+}
+
+/**
+ * replace the caller's program with an ELF executable (see exec_replace).
+ * the caller has checked that it may run it.
+ */
+static kerr_t exec_image(struct registers *regs, const char *path, const char **argv,
+                         const char **envp)
 {
     process_t *proc = process_current();
 
@@ -243,7 +405,7 @@ kerr_t exec_replace(struct registers *regs, const char *path, const char **argv,
                                PROT_READ | PROT_WRITE, VMA_STACK)))
     {
         user_space_put(space);
-        return KERR_NOENT;
+        return KERR_NOEXEC;
     }
     space->brk = elf.brk;
 
