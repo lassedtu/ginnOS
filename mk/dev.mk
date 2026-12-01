@@ -32,11 +32,12 @@ lint:
 # only works because pointers are 32 bits is caught before the x86_64 port.
 CLANG ?= clang
 CHECK64_FLAGS := --target=x86_64-elf -ffreestanding -fsyntax-only -std=gnu11 -I src \
+                 -I $(dir $(VERSION_H)) \
                  -DKERNEL_TEST -Wno-everything -Werror -Wpointer-to-int-cast \
                  -Wint-to-pointer-cast -Wvoid-pointer-to-int-cast -Wshorten-64-to-32 \
                  -Wformat
 
-check64:
+check64: $(VERSION_H)
 	@command -v $(CLANG) >/dev/null 2>&1 || { echo "install clang to use make check64"; exit 1; }
 	@for f in $(KERNEL_C_SRCS) $(COMMON_C_SRCS) $(TEST_C_SRCS); do \
 		$(CLANG) $(CHECK64_FLAGS) "$$f" || exit 1; \
