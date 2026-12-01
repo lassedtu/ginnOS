@@ -5,7 +5,8 @@
  * the tokenizer splits a line into words and operators, and removes
  * quotes and escapes from the words:
  * - double quotes: "hello world" is one word, with its spaces
- * - single quotes: 'hello world' is one word, fully literal
+ * - single quotes: 'hello world' is one word, fully literal (a $ in it
+ *   is not expanded)
  * - backslash: \<space>, \\, \" give the next character literally
  * - quotes in a word: foo"bar baz"qux is the word "foobar bazqux"
  * - whitespace that is not quoted ends a word
@@ -73,7 +74,13 @@ static const char *double_quoted(const char *p, char *out, int *len)
         {
             p++;
             // in double quotes a backslash escapes only \, " and $
-            if (*p != '\\' && *p != '"' && *p != '$')
+            if (*p == '$')
+            {
+                out[(*len)++] = LITERAL_DOLLAR;
+                p++;
+                continue;
+            }
+            if (*p != '\\' && *p != '"')
             {
                 out[(*len)++] = '\\';
             }
@@ -152,7 +159,8 @@ static const char *read_word(tokenizer_t *t, const char *p)
             p++;
             if (*p)
             {
-                out[len++] = *p++;
+                out[len++] = *p == '$' ? LITERAL_DOLLAR : *p;
+                p++;
             }
         }
         else if (*p == '\'')
@@ -161,7 +169,8 @@ static const char *read_word(tokenizer_t *t, const char *p)
             p++;
             while (*p && *p != '\'')
             {
-                out[len++] = *p++;
+                out[len++] = *p == '$' ? LITERAL_DOLLAR : *p;
+                p++;
             }
             if (*p == '\'')
             {

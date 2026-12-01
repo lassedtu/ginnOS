@@ -121,6 +121,13 @@ static void describe(const token_list_t *t, int start, int end, bool background,
     {
         strcpy(out + used, " &");
     }
+    for (char *c = out; *c; c++)
+    {
+        if (*c == LITERAL_DOLLAR)
+        {
+            *c = '$';
+        }
+    }
 }
 
 /**

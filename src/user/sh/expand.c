@@ -131,7 +131,7 @@ void expand_reset(void)
 
 char *expand_word(char *word)
 {
-    if (!strchr(word, '$'))
+    if (!strchr(word, '$') && !strchr(word, LITERAL_DOLLAR))
     {
         return word;
     }
@@ -139,13 +139,14 @@ char *expand_word(char *word)
     const char *in = word;
     while (*in && !o.full)
     {
-        const char *dollar = strchr(in, '$');
-        int plain = dollar ? (int)(dollar - in) : (int)strlen(in);
-        put(&o, in, plain);
-        in += plain;
         if (*in == '$')
         {
             in = expand_reference(&o, in + 1);
+        }
+        else
+        {
+            put(&o, *in == LITERAL_DOLLAR ? "$" : in, 1);
+            in++;
         }
     }
     if (o.full)

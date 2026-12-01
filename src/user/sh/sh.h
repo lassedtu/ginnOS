@@ -7,6 +7,10 @@
 
 #define TOKEN_MAX 256 // tokens in one command line
 
+// the tokenizer writes a quoted $ ('$', \$) as this byte, so expansion
+// leaves it alone and then writes it back as $
+#define LITERAL_DOLLAR '\x1f'
+
 /**
  * the kind of a token. an operator is an operator only when it is not
  * quoted: a quoted "|" is a word.
