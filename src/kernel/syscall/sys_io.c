@@ -224,7 +224,14 @@ syscall_ret_t sys_lseek(struct registers *regs)
     if (!entry)
         return -EBADF;
 
-    return file_seek(entry->file, (int32_t)syscall_arg(regs, 1), (int)syscall_arg(regs, 2));
+    int64_t position = file_seek(entry->file, (int32_t)syscall_arg(regs, 1),
+                                 (int)syscall_arg(regs, 2));
+    // the result must fit the 32-bit return value, or it looks like an errno
+    if (position > INT32_MAX)
+    {
+        return -EOVERFLOW;
+    }
+    return (syscall_ret_t)position;
 }
 
 // the largest file size (st_size is 32 bits)

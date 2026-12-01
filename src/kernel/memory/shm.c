@@ -39,12 +39,12 @@ static void free_object(shm_object_t *object)
 }
 
 static int32_t shm_mmap(file_t *file, addr_space_t as, uintptr_t virt, size_t length, int prot,
-                        uint32_t offset)
+                        uint64_t offset)
 {
     shm_object_t *object = file->device_data;
-    uint32_t first = offset / PAGE_SIZE;
+    uint64_t first_page = offset >> PAGE_SHIFT; // a shift: i686 has no 64-bit division
     uint32_t count = (uint32_t)(length / PAGE_SIZE);
-    if (first > object->pages || count > object->pages - first)
+    if (first_page > object->pages || count > object->pages - (uint32_t)first_page)
     {
         return -EINVAL; // past the end of the object
     }
@@ -60,7 +60,7 @@ static int32_t shm_mmap(file_t *file, addr_space_t as, uintptr_t virt, size_t le
     }
     for (uint32_t i = 0; i < count; i++)
     {
-        void *frame = object->frames[first + i];
+        void *frame = object->frames[(uint32_t)first_page + i];
         pmm_page_ref(frame); // the mapping's own reference
         if (arch_map_page(as, virt + i * PAGE_SIZE, virt_to_phys(frame), flags) != 0)
         {

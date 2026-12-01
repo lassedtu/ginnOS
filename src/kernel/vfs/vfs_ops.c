@@ -172,7 +172,7 @@ uint32_t vfs_write(
         buffer);
 }
 
-kerr_t vfs_truncate(vfs_file_t *file, uint32_t length)
+kerr_t vfs_truncate(vfs_file_t *file, uint64_t length)
 {
     if (!file || !file->mount)
     {
@@ -228,7 +228,7 @@ int32_t vfs_ioctl(vfs_file_t *file, uint32_t request, void *arg)
 }
 
 int32_t vfs_mmap(vfs_file_t *file, addr_space_t as, uintptr_t virt,
-                 size_t length, int prot, uint32_t offset)
+                 size_t length, int prot, uint64_t offset)
 {
     if (!file || !file->mount)
     {
@@ -238,7 +238,7 @@ int32_t vfs_mmap(vfs_file_t *file, addr_space_t as, uintptr_t virt,
     return fs_mmap(&file->file, as, virt, length, prot, offset);
 }
 
-int32_t vfs_lseek(vfs_file_t *file, int32_t offset, int whence)
+int64_t vfs_lseek(vfs_file_t *file, int64_t offset, int whence)
 {
     if (!file || !file->mount)
     {
@@ -246,7 +246,7 @@ int32_t vfs_lseek(vfs_file_t *file, int32_t offset, int whence)
     }
 
     // a filesystem with its own seek (devfs) moves its own cursor
-    int32_t moved = fs_seek(&file->file, offset, whence);
+    int64_t moved = fs_seek(&file->file, offset, whence);
     if (moved != -ENOSYS)
     {
         return moved;
@@ -254,28 +254,11 @@ int32_t vfs_lseek(vfs_file_t *file, int32_t offset, int whence)
 
     // ext2: move the ext2 file cursor
     ext2_file_t *ext2 = &file->file.ext2_file;
-    int32_t base;
-    switch (whence)
+    int64_t position = fs_seek_position(ext2->cursor, ext2->size, offset, whence);
+    if (position >= 0)
     {
-    case VFS_SEEK_SET:
-        base = 0;
-        break;
-    case VFS_SEEK_CUR:
-        base = (int32_t)ext2->cursor;
-        break;
-    case VFS_SEEK_END:
-        base = (int32_t)ext2->size;
-        break;
-    default:
-        return -EINVAL;
+        ext2->cursor = (uint64_t)position;
     }
-
-    int32_t position = base + offset;
-    if (position < 0)
-    {
-        return -EINVAL;
-    }
-    ext2->cursor = (uint32_t)position;
     return position;
 }
 

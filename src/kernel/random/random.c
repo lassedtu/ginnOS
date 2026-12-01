@@ -199,7 +199,7 @@ static void add_jitter(void)
     }
 }
 
-static uint32_t random_read(device_t *dev, uint32_t offset, void *buf, uint32_t len)
+static uint32_t random_read(device_t *dev, uint64_t offset, void *buf, uint32_t len)
 {
     (void)dev;
     (void)offset;
@@ -216,7 +216,7 @@ static uint32_t random_read(device_t *dev, uint32_t offset, void *buf, uint32_t 
     return done;
 }
 
-static uint32_t random_write(device_t *dev, uint32_t offset, const void *buf, uint32_t len)
+static uint32_t random_write(device_t *dev, uint64_t offset, const void *buf, uint32_t len)
 {
     (void)dev;
     (void)offset;

@@ -537,12 +537,12 @@ static uint32_t tmpfs_read(fs_file_t *file, uint32_t count, void *data_out)
     uint32_t n = 0;
     if (node->type == FS_TYPE_FILE && file->fs_pos < node->size)
     {
-        n = node->size - file->fs_pos;
+        n = node->size - (uint32_t)file->fs_pos;
         if (n > count)
         {
             n = count;
         }
-        memcpy(data_out, node->data + file->fs_pos, n);
+        memcpy(data_out, node->data + (uint32_t)file->fs_pos, n);
         file->fs_pos += n;
     }
     mutex_unlock(&tmpfs_lock);
@@ -554,19 +554,21 @@ static uint32_t tmpfs_write(fs_file_t *file, uint32_t count, const void *data_in
     mutex_lock(&tmpfs_lock);
     tmpfs_node_t *node = file->fs_data;
     uint32_t n = 0;
-    uint32_t end = file->fs_pos + count;
-    if (node->type == FS_TYPE_FILE && end >= file->fs_pos && reserve(node, end))
+    // a node size is 32 bits: tmpfs as a whole is much smaller (TMPFS_MAX_BYTES)
+    uint64_t end = file->fs_pos + count;
+    if (node->type == FS_TYPE_FILE && end <= UINT32_MAX && reserve(node, (uint32_t)end))
     {
+        uint32_t start = (uint32_t)file->fs_pos;
         // a write past the end leaves a hole of zeros
-        if (file->fs_pos > node->size)
+        if (start > node->size)
         {
-            memset(node->data + node->size, 0, file->fs_pos - node->size);
+            memset(node->data + node->size, 0, start - node->size);
         }
-        memcpy(node->data + file->fs_pos, data_in, count);
+        memcpy(node->data + start, data_in, count);
         file->fs_pos = end;
         if (end > node->size)
         {
-            node->size = end;
+            node->size = (uint32_t)end;
         }
         node->mtime = node->ctime = clock_realtime_seconds();
         n = count;
@@ -575,8 +577,12 @@ static uint32_t tmpfs_write(fs_file_t *file, uint32_t count, const void *data_in
     return n;
 }
 
-static kerr_t tmpfs_truncate(fs_file_t *file, uint32_t length)
+static kerr_t tmpfs_truncate(fs_file_t *file, uint64_t length)
 {
+    if (length > TMPFS_MAX_BYTES)
+    {
+        return KERR_FBIG;
+    }
     mutex_lock(&tmpfs_lock);
     tmpfs_node_t *node = file->fs_data;
     kerr_t err = KERR_OK;
@@ -584,7 +590,7 @@ static kerr_t tmpfs_truncate(fs_file_t *file, uint32_t length)
     {
         if (reserve(node, length))
         {
-            memset(node->data + node->size, 0, length - node->size);
+            memset(node->data + node->size, 0, (uint32_t)length - node->size);
         }
         else
         {
@@ -593,7 +599,7 @@ static kerr_t tmpfs_truncate(fs_file_t *file, uint32_t length)
     }
     if (kerr_ok(err))
     {
-        node->size = length;
+        node->size = (uint32_t)length;
         node->mtime = node->ctime = clock_realtime_seconds();
     }
     mutex_unlock(&tmpfs_lock);
@@ -646,28 +652,14 @@ static kerr_t tmpfs_read_entry(fs_file_t *file, fs_dirent_t *entry_out)
     return err;
 }
 
-static int32_t tmpfs_seek(fs_file_t *file, int32_t offset, int whence)
+static int64_t tmpfs_seek(fs_file_t *file, int64_t offset, int whence)
 {
     mutex_lock(&tmpfs_lock);
     tmpfs_node_t *node = file->fs_data;
-    int32_t base = 0;
-    if (whence == 1)
+    int64_t position = fs_seek_position(file->fs_pos, node->size, offset, whence);
+    if (position >= 0)
     {
-        base = (int32_t)file->fs_pos;
-    }
-    else if (whence == 2)
-    {
-        base = (int32_t)node->size;
-    }
-
-    int32_t position = base + offset;
-    if (whence < 0 || whence > 2 || position < 0)
-    {
-        position = -EINVAL;
-    }
-    else
-    {
-        file->fs_pos = (uint32_t)position;
+        file->fs_pos = (uint64_t)position;
     }
     mutex_unlock(&tmpfs_lock);
     return position;

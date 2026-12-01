@@ -2,6 +2,7 @@
 
 #include "common/memory.h"
 #include "common/string.h"
+#include "kernel/errno.h"
 #include "kernel/vfs/vfs.h"
 
 // the test kernel boots from its own copy of the disk image, so writing to
@@ -359,4 +360,43 @@ KTEST(ext2_file_past_4_gib)
     KEXPECT_EQ(inode.i_dir_acl, 0);
 
     KEXPECT(kerr_ok(vfs_remove(TEST_FILE)));
+}
+
+KTEST(vfs_seek_and_size_past_4_gib)
+{
+    const int64_t far = 5ll << 30;
+    vfs_file_t file;
+    vfs_stat_t st;
+    vfs_remove(TEST_FILE);
+    KEXPECT(kerr_ok(vfs_create(TEST_FILE)));
+    KEXPECT(kerr_ok(vfs_open(TEST_FILE, &file)));
+    KEXPECT(vfs_lseek(&file, far, VFS_SEEK_SET) == far);
+    KEXPECT_EQ(vfs_write(&file, 1, "y"), 1);
+    KEXPECT(vfs_lseek(&file, 0, VFS_SEEK_CUR) == far + 1);
+    KEXPECT(vfs_lseek(&file, -1, VFS_SEEK_END) == far);
+    char c = 0;
+    KEXPECT_EQ(vfs_read(&file, 1, &c), 1);
+    KEXPECT_EQ(c, 'y');
+    vfs_close(&file);
+    KEXPECT(kerr_ok(vfs_stat(TEST_FILE, &st)));
+    KEXPECT(st.size == (uint64_t)far + 1);
+
+    KEXPECT(kerr_ok(vfs_open(TEST_FILE, &file)));
+    KEXPECT(kerr_ok(vfs_truncate(&file, (uint64_t)far * 2)));
+    vfs_close(&file);
+    KEXPECT(kerr_ok(vfs_stat(TEST_FILE, &st)));
+    KEXPECT(st.size == (uint64_t)far * 2);
+
+    KEXPECT(kerr_ok(vfs_remove(TEST_FILE)));
+}
+
+KTEST(fs_seek_position_limits)
+{
+    KEXPECT(fs_seek_position(10, 100, 5, 0) == 5);
+    KEXPECT(fs_seek_position(10, 100, 5, 1) == 15);
+    KEXPECT(fs_seek_position(10, 100, -5, 2) == 95);
+    KEXPECT(fs_seek_position(10, 100, -11, 1) == -EINVAL);
+    KEXPECT(fs_seek_position(10, 100, 0, 3) == -EINVAL);
+    KEXPECT(fs_seek_position(1, 0, INT64_MAX, 1) == -EOVERFLOW);
+    KEXPECT(fs_seek_position(0, 0, INT64_MAX, 0) == INT64_MAX);
 }

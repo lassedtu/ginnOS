@@ -46,12 +46,12 @@ typedef struct
 {
     int32_t (*read)(file_t *file, void *buf, uint32_t count);
     int32_t (*write)(file_t *file, const void *buf, uint32_t count);
-    int32_t (*seek)(file_t *file, int32_t offset, int whence);
+    int64_t (*seek)(file_t *file, int64_t offset, int whence);
     int32_t (*ioctl)(file_t *file, uint32_t request, void *arg);
     int32_t (*mmap)(file_t *file, addr_space_t as, uintptr_t virt, size_t length, int prot,
-                    uint32_t offset);
+                    uint64_t offset);
     int32_t (*read_entry)(file_t *file, fs_dirent_t *entry);
-    int32_t (*truncate)(file_t *file, uint32_t length);
+    int32_t (*truncate)(file_t *file, uint64_t length);
     int32_t (*stat)(file_t *file, struct kstat *st);
     uint32_t (*poll)(file_t *file); // POLL* events that would not block now
     void (*release)(file_t *file); // the last reference is gone
@@ -150,10 +150,10 @@ bool file_writable(const file_t *file);
  */
 int32_t file_read(file_t *file, void *buf, uint32_t count);
 int32_t file_write(file_t *file, const void *buf, uint32_t count);
-int32_t file_seek(file_t *file, int32_t offset, int whence);
+int64_t file_seek(file_t *file, int64_t offset, int whence);
 int32_t file_ioctl(file_t *file, uint32_t request, void *arg);
 int32_t file_mmap(file_t *file, addr_space_t as, uintptr_t virt, size_t length, int prot,
-                  uint32_t offset);
+                  uint64_t offset);
 int32_t file_read_entry(file_t *file, fs_dirent_t *entry);
 
 /**
@@ -162,7 +162,7 @@ int32_t file_read_entry(file_t *file, fs_dirent_t *entry);
  * @return 0, or -ENOMEM.
  */
 int32_t file_unread_entry(file_t *file, const fs_dirent_t *entry);
-int32_t file_truncate(file_t *file, uint32_t length);
+int32_t file_truncate(file_t *file, uint64_t length);
 int32_t file_stat(file_t *file, struct kstat *st);
 
 /**
@@ -177,5 +177,5 @@ uint32_t file_poll(file_t *file);
  * (pread, pwrite). only for files that can seek (ESPIPE otherwise). not
  * atomic against another process using the same description.
  */
-int32_t file_pread(file_t *file, void *buf, uint32_t count, int32_t offset);
-int32_t file_pwrite(file_t *file, const void *buf, uint32_t count, int32_t offset);
+int32_t file_pread(file_t *file, void *buf, uint32_t count, int64_t offset);
+int32_t file_pwrite(file_t *file, const void *buf, uint32_t count, int64_t offset);

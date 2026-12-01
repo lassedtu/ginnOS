@@ -238,7 +238,7 @@ static uint32_t devfs_write(fs_file_t *file, uint32_t byte_count, const void *da
  * a device has no length to cut: like POSIX O_TRUNC on a device, this does
  * nothing, so "> /dev/null" works.
  */
-static kerr_t devfs_truncate(fs_file_t *file, uint32_t length)
+static kerr_t devfs_truncate(fs_file_t *file, uint64_t length)
 {
     (void)file;
     (void)length;
@@ -300,7 +300,7 @@ static int32_t devfs_ioctl(fs_file_t *file, uint32_t request, void *arg)
 }
 
 static int32_t devfs_mmap(fs_file_t *file, addr_space_t as, uintptr_t virt,
-                          size_t length, int prot, uint32_t offset)
+                          size_t length, int prot, uint64_t offset)
 {
     // forward to the backing device's mmap hook (e.g. the framebuffer maps its
     // LFB). a device without one is not mappable.
@@ -313,35 +313,17 @@ static int32_t devfs_mmap(fs_file_t *file, addr_space_t as, uintptr_t virt,
     return dev->ops->mmap(dev, as, virt, length, prot, offset);
 }
 
-static int32_t devfs_seek(fs_file_t *file, int32_t offset, int whence)
+static int64_t devfs_seek(fs_file_t *file, int64_t offset, int whence)
 {
     device_t *dev = (device_t *)file->fs_data;
-    uint32_t size = (dev && dev->ops && dev->ops->size) ? dev->ops->size(dev) : 0;
+    uint64_t size = (dev && dev->ops && dev->ops->size) ? dev->ops->size(dev) : 0;
 
-    int32_t base;
-    switch (whence)
+    int64_t position = fs_seek_position(file->fs_pos, size, offset, whence);
+    if (position >= 0)
     {
-    case 0: /* SEEK_SET */
-        base = 0;
-        break;
-    case 1: /* SEEK_CUR */
-        base = (int32_t)file->fs_pos;
-        break;
-    case 2: /* SEEK_END */
-        base = (int32_t)size;
-        break;
-    default:
-        return -EINVAL;
+        file->fs_pos = (uint64_t)position;
     }
-
-    int32_t new_pos = base + offset;
-    if (new_pos < 0)
-    {
-        new_pos = 0;
-    }
-
-    file->fs_pos = (uint32_t)new_pos;
-    return new_pos;
+    return position;
 }
 
 // the devfs operations table handed to the generic fs layer.

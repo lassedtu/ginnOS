@@ -93,7 +93,7 @@ int32_t file_write(file_t *file, const void *buf, uint32_t count)
     return file->ops->write(file, buf, count);
 }
 
-int32_t file_seek(file_t *file, int32_t offset, int whence)
+int64_t file_seek(file_t *file, int64_t offset, int whence)
 {
     return file->ops->seek ? file->ops->seek(file, offset, whence) : -ESPIPE;
 }
@@ -104,7 +104,7 @@ int32_t file_ioctl(file_t *file, uint32_t request, void *arg)
 }
 
 int32_t file_mmap(file_t *file, addr_space_t as, uintptr_t virt, size_t length, int prot,
-                  uint32_t offset)
+                  uint64_t offset)
 {
     return file->ops->mmap ? file->ops->mmap(file, as, virt, length, prot, offset) : -ENODEV;
 }
@@ -133,7 +133,7 @@ int32_t file_unread_entry(file_t *file, const fs_dirent_t *entry)
     return 0;
 }
 
-int32_t file_truncate(file_t *file, uint32_t length)
+int32_t file_truncate(file_t *file, uint64_t length)
 {
     if (!file_writable(file) || !file->ops->truncate)
     {
@@ -168,7 +168,7 @@ int32_t file_stat(file_t *file, struct kstat *st)
 /**
  * move to offset, run a read or write, and move back.
  */
-static int32_t at_offset(file_t *file, void *buf, uint32_t count, int32_t offset, bool write)
+static int32_t at_offset(file_t *file, void *buf, uint32_t count, int64_t offset, bool write)
 {
     if (!file->ops->seek)
     {
@@ -179,15 +179,15 @@ static int32_t at_offset(file_t *file, void *buf, uint32_t count, int32_t offset
         return -EINVAL;
     }
 
-    int32_t saved = file->ops->seek(file, 0, VFS_SEEK_CUR);
+    int64_t saved = file->ops->seek(file, 0, VFS_SEEK_CUR);
     if (saved < 0)
     {
-        return saved;
+        return (int32_t)saved;
     }
-    int32_t moved = file->ops->seek(file, offset, VFS_SEEK_SET);
+    int64_t moved = file->ops->seek(file, offset, VFS_SEEK_SET);
     if (moved < 0)
     {
-        return moved;
+        return (int32_t)moved;
     }
 
     int32_t result = write ? file_write(file, buf, count) : file_read(file, buf, count);
@@ -195,12 +195,12 @@ static int32_t at_offset(file_t *file, void *buf, uint32_t count, int32_t offset
     return result;
 }
 
-int32_t file_pread(file_t *file, void *buf, uint32_t count, int32_t offset)
+int32_t file_pread(file_t *file, void *buf, uint32_t count, int64_t offset)
 {
     return at_offset(file, buf, count, offset, false);
 }
 
-int32_t file_pwrite(file_t *file, const void *buf, uint32_t count, int32_t offset)
+int32_t file_pwrite(file_t *file, const void *buf, uint32_t count, int64_t offset)
 {
     // O_APPEND would move the write to the end
     if (file->flags & O_APPEND)
@@ -230,7 +230,7 @@ static int32_t vfs_kind_write(file_t *file, const void *buf, uint32_t count)
     return (int32_t)vfs_write(&file->vfs, count, buf);
 }
 
-static int32_t vfs_kind_seek(file_t *file, int32_t offset, int whence)
+static int64_t vfs_kind_seek(file_t *file, int64_t offset, int whence)
 {
     return vfs_lseek(&file->vfs, offset, whence);
 }
@@ -241,7 +241,7 @@ static int32_t vfs_kind_ioctl(file_t *file, uint32_t request, void *arg)
 }
 
 static int32_t vfs_kind_mmap(file_t *file, addr_space_t as, uintptr_t virt, size_t length,
-                             int prot, uint32_t offset)
+                             int prot, uint64_t offset)
 {
     return vfs_mmap(&file->vfs, as, virt, length, prot, offset);
 }
@@ -251,7 +251,7 @@ static int32_t vfs_kind_read_entry(file_t *file, fs_dirent_t *entry)
     return kerr_to_errno(vfs_read_entry(&file->vfs, entry));
 }
 
-static int32_t vfs_kind_truncate(file_t *file, uint32_t length)
+static int32_t vfs_kind_truncate(file_t *file, uint64_t length)
 {
     return kerr_to_errno(vfs_truncate(&file->vfs, length));
 }

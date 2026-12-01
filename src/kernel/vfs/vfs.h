@@ -222,7 +222,7 @@ uint32_t vfs_write(
  * cut or grow an open file to length bytes (growth reads as zeros).
  * @return KERR_OK on success, or an error code on failure.
  */
-kerr_t vfs_truncate(vfs_file_t *file, uint32_t length);
+kerr_t vfs_truncate(vfs_file_t *file, uint64_t length);
 
 /**
  * read a directory entry from an open directory in the virtual file system.
@@ -274,7 +274,7 @@ int32_t vfs_ioctl(vfs_file_t *file, uint32_t request, void *arg);
  * @return 0 on success, or a negative errno on failure.
  */
 int32_t vfs_mmap(vfs_file_t *file, addr_space_t as, uintptr_t virt,
-                 size_t length, int prot, uint32_t offset);
+                 size_t length, int prot, uint64_t offset);
 
 /**
  * move an open file's offset, as lseek does: through the filesystem's own
@@ -285,7 +285,7 @@ int32_t vfs_mmap(vfs_file_t *file, addr_space_t as, uintptr_t virt,
  * @return the new offset, or a negative errno (EINVAL for a bad whence or a
  *         negative result).
  */
-int32_t vfs_lseek(vfs_file_t *file, int32_t offset, int whence);
+int64_t vfs_lseek(vfs_file_t *file, int64_t offset, int whence);
 
 /**
  * move an open file's offset to its end (O_APPEND writes).

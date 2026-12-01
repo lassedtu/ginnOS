@@ -156,7 +156,12 @@ bool elf_load(const char *path, addr_space_t as, vma_table_t *vmas, elf_load_res
         return false;
     }
 
-    file_size = stat.size;
+    // the loader reads the whole file into the kernel heap
+    if (stat.size > UINT32_MAX)
+    {
+        return false;
+    }
+    file_size = (uint32_t)stat.size;
     if (file_size < sizeof(elf_ehdr_t))
     {
         return false;

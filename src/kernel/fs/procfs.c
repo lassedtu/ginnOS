@@ -365,12 +365,12 @@ static uint32_t procfs_read(fs_file_t *file, uint32_t count, void *data_out)
         return 0;
     }
 
-    uint32_t n = node->size - file->fs_pos;
+    uint32_t n = node->size - (uint32_t)file->fs_pos;
     if (n > count)
     {
         n = count;
     }
-    memcpy(data_out, node->text + file->fs_pos, n);
+    memcpy(data_out, node->text + (uint32_t)file->fs_pos, n);
     file->fs_pos += n;
     return n;
 }
@@ -447,16 +447,14 @@ static kerr_t procfs_read_entry(fs_file_t *file, fs_dirent_t *entry_out)
     return KERR_OK;
 }
 
-static int32_t procfs_seek(fs_file_t *file, int32_t offset, int whence)
+static int64_t procfs_seek(fs_file_t *file, int64_t offset, int whence)
 {
     procfs_node_t *node = file->fs_data;
-    int32_t base = whence == 1 ? (int32_t)file->fs_pos : whence == 2 ? (int32_t)node->size : 0;
-    int32_t position = base + offset;
-    if (whence < 0 || whence > 2 || position < 0)
+    int64_t position = fs_seek_position(file->fs_pos, node->size, offset, whence);
+    if (position >= 0)
     {
-        return -EINVAL;
+        file->fs_pos = (uint64_t)position;
     }
-    file->fs_pos = (uint32_t)position;
     return position;
 }
 
@@ -486,7 +484,7 @@ static uint32_t procfs_refuse_write(fs_file_t *file, uint32_t count, const void 
     return 0;
 }
 
-static kerr_t procfs_refuse_truncate(fs_file_t *file, uint32_t length)
+static kerr_t procfs_refuse_truncate(fs_file_t *file, uint64_t length)
 {
     (void)file;
     (void)length;

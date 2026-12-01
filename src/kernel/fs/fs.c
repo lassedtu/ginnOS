@@ -195,7 +195,7 @@ uint32_t fs_write(fs_file_t *file, uint32_t byteCount, const void *dataIn)
     return file->ops->write(file, byteCount, dataIn);
 }
 
-kerr_t fs_truncate(fs_file_t *file, uint32_t length)
+kerr_t fs_truncate(fs_file_t *file, uint64_t length)
 {
     if (!file || !file->is_open)
     {
@@ -255,7 +255,7 @@ int32_t fs_ioctl(fs_file_t *file, uint32_t request, void *arg)
 }
 
 int32_t fs_mmap(fs_file_t *file, addr_space_t as, uintptr_t virt,
-                size_t length, int prot, uint32_t offset)
+                size_t length, int prot, uint64_t offset)
 {
     if (!file || !file->is_open)
     {
@@ -271,7 +271,7 @@ int32_t fs_mmap(fs_file_t *file, addr_space_t as, uintptr_t virt,
     return file->ops->mmap(file, as, virt, length, prot, offset);
 }
 
-int32_t fs_seek(fs_file_t *file, int32_t offset, int whence)
+int64_t fs_seek(fs_file_t *file, int64_t offset, int whence)
 {
     if (!file || !file->is_open)
     {
@@ -285,6 +285,36 @@ int32_t fs_seek(fs_file_t *file, int32_t offset, int whence)
     }
 
     return file->ops->seek(file, offset, whence);
+}
+
+int64_t fs_seek_position(uint64_t current, uint64_t size, int64_t offset, int whence)
+{
+    uint64_t base;
+    switch (whence)
+    {
+    case 0:
+        base = 0;
+        break;
+    case 1:
+        base = current;
+        break;
+    case 2:
+        base = size;
+        break;
+    default:
+        return -EINVAL;
+    }
+    if (base > (uint64_t)INT64_MAX)
+    {
+        return -EOVERFLOW;
+    }
+    int64_t start = (int64_t)base;
+    if (offset > 0 && start > INT64_MAX - offset)
+    {
+        return -EOVERFLOW;
+    }
+    int64_t position = start + offset;
+    return position < 0 ? -EINVAL : position;
 }
 
 kerr_t fs_fstat(fs_file_t *file, fs_stat_t *stat_out)
