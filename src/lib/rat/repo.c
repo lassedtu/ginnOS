@@ -117,9 +117,9 @@ static int read_index(const rat_t *rat, const char *index_path, const char *sig_
     }
     else if (rat_signature_check(rat, text, size, signature, sig_size, err) != 0)
     {
-        size_t n = strlen(err->message);
-        snprintf(err->message + n, sizeof(err->message) - n, " (index.conf.sig)");
-        result = -1;
+        char reason[RAT_ERROR_MAX];
+        snprintf(reason, sizeof(reason), "%s", err->message);
+        result = rat_fail(err, "index.conf.sig: %s", reason);
     }
     else if (strlen(text) != size)
     {
