@@ -35,6 +35,21 @@ typedef struct
     int headers;       // the headers read so far
 } reader_t;
 
+/**
+ * the last zlib error, without the "<file>: " that zlib puts before it,
+ * because the messages of librat give the file already.
+ */
+static const char *gz_reason(const reader_t *r, int *code)
+{
+    const char *why = gzerror(r->gz, code);
+    size_t n = strlen(r->file);
+    if (strncmp(why, r->file, n) == 0 && why[n] == ':' && why[n + 1] == ' ')
+    {
+        why += n + 2;
+    }
+    return why;
+}
+
 /** read one block. @return 1, 0 at the end of the data, or -1 (err set) */
 static int read_block(reader_t *r, uint8_t block[BLOCK])
 {
@@ -48,7 +63,7 @@ static int read_block(reader_t *r, uint8_t block[BLOCK])
         return 0;
     }
     int code;
-    const char *why = gzerror(r->gz, &code);
+    const char *why = gz_reason(r, &code);
     if (n >= 0 && code == Z_OK)
     {
         why = "the archive ends in the middle of a block";
@@ -277,7 +292,7 @@ static int read_data(reader_t *r, const header_t *h, int fd, uint8_t sha[32], ch
         if (n <= 0)
         {
             int code;
-            const char *why = gzerror(r->gz, &code);
+            const char *why = gz_reason(r, &code);
             return rat_fail(r->err, "%s: member \"%s\": %s", r->file, h->path,
                             code == Z_OK ? "the archive ends in the middle of the data" : why);
         }

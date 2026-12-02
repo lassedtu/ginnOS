@@ -350,6 +350,27 @@ static void test_bad_archives(void)
     gzclose(gz);
     expect_refused("cut data", "ends");
 
+    // the gzip stream stops: the message gives the file name one time only
+    make_demo(at("demo.rat"), "demo", "1.0");
+    static uint8_t bytes[4096];
+    FILE *f = fopen(at("demo.rat"), "rb");
+    size_t size = f ? fread(bytes, 1, sizeof(bytes), f) : 0;
+    if (f)
+    {
+        fclose(f);
+    }
+    f = fopen(at("bad.rat"), "wb");
+    if (f)
+    {
+        fwrite(bytes, 1, size / 2, f);
+        fclose(f);
+    }
+    rat_package_t cut;
+    rat_error_t cut_err;
+    CHECK(rat_package_read(at("bad.rat"), ARCH, &cut, &cut_err) == -1);
+    const char *second = strstr(cut_err.message, at("bad.rat"));
+    CHECK(second && !strstr(second + strlen(at("bad.rat")), "bad.rat"));
+
     // no end blocks
     gz = start_package(at("bad.rat"), "bad", "1");
     gzclose(gz);
