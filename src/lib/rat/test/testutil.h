@@ -72,6 +72,9 @@ bool exists(const char *path);
  */
 void new_root(void);
 
+/** copy a key file of keys/ into the keys folder of the test root */
+void add_key(const char *name);
+
 /** a note function that does nothing */
 void ignore_note(void *context, const char *text);
 
@@ -87,3 +90,4 @@ int install(rat_t *rat, const char *file, unsigned flags, notes_t *notes, rat_er
 /** the test groups of the other test files; main in rat_test.c runs them */
 void test_signatures(void);
 void test_index(void);
+void test_repository(void);

@@ -15,22 +15,6 @@
 #include <string.h>
 #include <sys/stat.h>
 
-/** copy a key file of keys/ into the keys folder of the test root */
-static void add_key(const char *name)
-{
-    char rel[128];
-    snprintf(rel, sizeof(rel), "keys/%s", name);
-    size_t size;
-    char *text = rat_read_file(source_path(rel), 8192, &size);
-    CHECK(text != NULL);
-    if (text)
-    {
-        snprintf(rel, sizeof(rel), "root/" RAT_KEYS_DIR "/%s", name);
-        write_text(at(rel), text);
-        free(text);
-    }
-}
-
 /** a new test root with an empty keys folder */
 static void new_key_root(void)
 {

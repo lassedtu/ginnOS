@@ -163,3 +163,18 @@ const char *source_path(const char *rel)
     snprintf(path, sizeof(paths[0]), "%s/%s", TEST_DIR, rel);
     return path;
 }
+
+void add_key(const char *name)
+{
+    char rel[128];
+    snprintf(rel, sizeof(rel), "keys/%s", name);
+    size_t size;
+    char *text = rat_read_file(source_path(rel), 8192, &size);
+    CHECK(text != NULL);
+    if (text)
+    {
+        snprintf(rel, sizeof(rel), "root/" RAT_KEYS_DIR "/%s", name);
+        write_text(at(rel), text);
+        free(text);
+    }
+}

@@ -100,11 +100,27 @@ typedef struct
     int64_t generated_days; // the same day, as days from 1970-01-01
 } rat_index_t;
 
+/** what rat_update did */
+typedef struct
+{
+    uint64_t old_sequence; // the sequence of the index before, or 0
+    uint64_t sequence;     // the sequence of the new index
+    int count;             // the packages in the new index
+    char generated[11];    // the day the new index was made
+} rat_update_t;
+
 /** an open root folder */
 typedef struct rat rat_t;
 
 /** a function that gets the notes of a change (one line, without '\n') */
 typedef void (*rat_note_t)(void *context, const char *text);
+
+/**
+ * a function that gets the progress of a download.
+ * @param file the name of the file.
+ * @param total the size in bytes, or 0 while it is not known.
+ */
+typedef void (*rat_progress_t)(void *context, const char *file, uint64_t done, uint64_t total);
 
 /** rat_install_file: replace files that exist and that no package owns */
 #define RAT_FORCE 0x1
@@ -252,3 +268,41 @@ bool rat_remote_matches(const rat_remote_t *remote, const char *word);
  */
 int rat_index_similar(const rat_index_t *index, const char *name, const char **names_out,
                       int max);
+
+/**
+ * get the index of the repository (the url for this architecture in
+ * <root>/etc/rat/repos.conf) and its signature, check them, and keep
+ * them. an index with a bad signature, or older than the one rat has, is
+ * refused and the old one stays.
+ * @param progress gets the progress of the download (may be NULL).
+ * @return 0, or -1.
+ */
+int rat_update(rat_t *rat, rat_progress_t progress, void *context, rat_update_t *result_out,
+               rat_error_t *err);
+
+/**
+ * read the index that rat_update kept, and check its signature again.
+ * @param index gets the index; free it with rat_index_free.
+ * @return 0, or -1 (also when there is no index yet).
+ */
+int rat_index_load(rat_t *rat, rat_index_t *index, rat_error_t *err);
+
+/**
+ * install a package of the index: download it into the cache, check its
+ * size and SHA-256 against the index, then install it as
+ * rat_install_file does. the file leaves the cache after the install.
+ * @param flags RAT_FORCE, or 0.
+ * @param note gets the notes of the install (may be NULL).
+ * @param progress gets the progress of the download (may be NULL).
+ * @param context goes to note and to progress.
+ * @return 0, or -1 with nothing changed.
+ */
+int rat_install_name(rat_t *rat, const char *name, unsigned flags, rat_note_t note,
+                     rat_progress_t progress, void *context, rat_error_t *err);
+
+/**
+ * remove the downloaded files of the cache.
+ * @param freed_out gets the bytes that were freed.
+ * @return 0, or -1.
+ */
+int rat_clean(rat_t *rat, uint64_t *freed_out, rat_error_t *err);

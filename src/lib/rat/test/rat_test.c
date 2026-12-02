@@ -601,5 +601,6 @@ int main(void)
     test_damaged_record();
     test_signatures();
     test_index();
+    test_repository();
     return hosttest_done("rat");
 }

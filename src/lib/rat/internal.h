@@ -266,3 +266,13 @@ int rat_index_parse(const char *text, const char *arch, rat_index_t *index, rat_
 
 /** release the strings of one package of an index */
 void rat_remote_clear(rat_remote_t *remote);
+
+/**
+ * download a URL into a file. only https and file URLs are used, and a
+ * redirect must go to https. on a failure the file is removed.
+ * @param max_size the largest file that is accepted.
+ * @param progress gets the progress (may be NULL).
+ * @return 0, or -1.
+ */
+int rat_download(const char *url, const char *path, uint64_t max_size, rat_progress_t progress,
+                 void *context, rat_error_t *err);
