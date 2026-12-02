@@ -13,9 +13,9 @@ id="${1:?usage: newkey.sh <key id>}"
 case "$id" in
 *[!a-z0-9-]* | "") echo "newkey: the id is letters a-z, digits and '-'" >&2; exit 2 ;;
 esac
-here="$(cd "$(dirname "$0")" && pwd)"
+tools="$(cd "$(dirname "$0")/.." && pwd)"
 private="$HOME/.config/ginnos/rat-signing-key.pem"
-public="$here/../ext2/rootfs/etc/rat/keys/$id.pem"
+public="$tools/ext2/rootfs/etc/rat/keys/$id.pem"
 
 if [ -e "$private" ]; then
     echo "newkey: $private is there already; it is not replaced" >&2
