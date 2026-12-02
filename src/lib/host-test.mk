@@ -8,6 +8,7 @@
 # optional:
 #   LIBS         - other libraries the test needs (their sources are built in)
 #   EXTRA_CFLAGS - more compiler flags
+#   HOST_LDLIBS  - host libraries to link (-lz)
 #
 # TEST_DIR is the test directory's absolute path, for test data files.
 # the host compiler builds them with the undefined behaviour sanitizer.
@@ -40,4 +41,4 @@ run: $(OUT)/$(TEST)
 
 $(OUT)/$(TEST): $(ALL_SRCS) $(ROOT)/src/lib/host-test.mk Makefile $(wildcard ../include/*.h ../*.h *.h $(HOSTTEST)/*.h)
 	@mkdir -p $(OUT)
-	$(HOST_CC) $(CFLAGS) $(ALL_SRCS) -lm -o $@
+	$(HOST_CC) $(CFLAGS) $(ALL_SRCS) $(HOST_LDLIBS) -lm -o $@
