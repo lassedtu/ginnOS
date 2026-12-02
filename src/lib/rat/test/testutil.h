@@ -84,3 +84,5 @@ rat_t *open_root(void);
 /** install a package file, with the notes in notes (may be NULL) */
 int install(rat_t *rat, const char *file, unsigned flags, notes_t *notes, rat_error_t *err);
 
+/** the test groups of the other test files; main in rat_test.c runs them */
+void test_signatures(void);

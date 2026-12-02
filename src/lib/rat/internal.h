@@ -16,6 +16,9 @@
 /** the longest description and licence */
 #define RAT_TEXT_MAX 512
 
+/** the folder of the public keys that sign the index, relative to the root */
+#define RAT_KEYS_DIR "etc/rat/keys"
+
 /** the largest .RATINFO */
 #define RAT_RATINFO_MAX 65536
 
@@ -237,3 +240,11 @@ void rat_owners_free(rat_owners_t *owners);
  * @return the first of them, or NULL.
  */
 const rat_owned_t *rat_owners_find(const rat_owners_t *owners, const char *path, int *count_out);
+
+/**
+ * check a detached signature: ECDSA P-256 over the SHA-256 of the data,
+ * in DER. one of the keys in <root>/etc/rat/keys must verify it.
+ * @return 0 when the signature is good, or -1.
+ */
+int rat_signature_check(const rat_t *rat, const void *data, size_t size, const void *signature,
+                        size_t signature_size, rat_error_t *err);

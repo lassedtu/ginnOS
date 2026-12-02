@@ -18,9 +18,9 @@ USER_MAKE_VARS := CROSS=$(CROSS) BUILD_ROOT=$(abspath $(BUILD_DIR)) \
 
 # user libraries (src/lib/<name>/, see src/lib/lib.mk), built before the
 # programs that use them. a library can use a library port (librat uses
-# zlib): those ports come first.
+# zlib and mbedtls): those ports come first.
 USER_LIB_DIRS := $(sort $(patsubst %/Makefile,%,$(wildcard src/lib/*/Makefile)))
-USER_LIB_PORTS := $(filter %/zlib.done,$(PORT_STAMPS))
+USER_LIB_PORTS := $(filter %/zlib.done %/mbedtls.done,$(PORT_STAMPS))
 
 user-libs: $(LIBC_A) $(USER_LIB_PORTS)
 	@for d in $(USER_LIB_DIRS); do \

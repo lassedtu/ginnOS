@@ -3,7 +3,8 @@
  * @brief host tests of librat (make host-test): the package reader with a
  *        good package and one bad package for each rule; install, remove,
  *        the queries and verify on a root folder in build/host-test; and
- *        transactions that stop after each operation.
+ *        transactions that stop after each operation. main runs the
+ *        test groups of the other files too.
  */
 
 #include "crypt.h"
@@ -598,5 +599,6 @@ int main(void)
     test_interrupted();
     test_lock_and_open();
     test_damaged_record();
+    test_signatures();
     return hosttest_done("rat");
 }
