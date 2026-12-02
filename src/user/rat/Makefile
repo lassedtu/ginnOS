@@ -1,5 +1,5 @@
 PROG := rat
-SRCS := main.c change.c query.c output.c
+SRCS := main.c change.c query.c repo.c output.c
 LIBS := rat conf
 
 # zlib, mbedtls and curl come from their ports in the sysroot, like

@@ -12,13 +12,6 @@
 #include <string.h>
 #include <unistd.h>
 
-/** true if the argument is a package file, not a name */
-static bool is_file(const char *argument)
-{
-    size_t n = strlen(argument);
-    return strchr(argument, '/') || (n > 4 && strcmp(argument + n - 4, ".rat") == 0);
-}
-
 int cmd_list(const options_t *options, int argc, char **argv)
 {
     (void)argv;
@@ -87,6 +80,31 @@ static void print_info(const rat_info_t *info)
     }
 }
 
+/**
+ * print a package of the index that is not installed.
+ * @return false if there is no index or it does not have the package.
+ */
+static bool print_from_index(rat_t *rat, const char *name)
+{
+    rat_index_t index;
+    rat_error_t err;
+    if (rat_index_load(rat, &index, &err) != 0)
+    {
+        return false;
+    }
+    const rat_remote_t *remote = rat_index_find(&index, name);
+    if (remote)
+    {
+        char download[32];
+        out_size(remote->size, download, sizeof(download));
+        print_info(&remote->info);
+        printf("Download:      %s\n", download);
+        printf("Installed:     no\n");
+    }
+    rat_index_free(&index);
+    return remote != NULL;
+}
+
 int cmd_info(const options_t *options, int argc, char **argv)
 {
     if (argc != 1)
@@ -95,7 +113,7 @@ int cmd_info(const options_t *options, int argc, char **argv)
         return EXIT_USAGE;
     }
     rat_error_t err;
-    if (is_file(argv[0]))
+    if (arg_is_file(argv[0]))
     {
         rat_package_t package;
         if (rat_package_read(argv[0], NULL, &package, &err) != 0)
@@ -116,15 +134,15 @@ int cmd_info(const options_t *options, int argc, char **argv)
     }
     rat_info_t info;
     int status = EXIT_OK;
-    if (rat_info(rat, argv[0], &info, &err) != 0)
-    {
-        out_error("%s", err.message);
-        status = EXIT_FAILED;
-    }
-    else
+    if (rat_info(rat, argv[0], &info, &err) == 0)
     {
         print_info(&info);
         rat_info_free(&info);
+    }
+    else if (!print_from_index(rat, argv[0]))
+    {
+        out_error("no package %s is installed or in the index", argv[0]);
+        status = EXIT_FAILED;
     }
     rat_close(rat);
     return status;

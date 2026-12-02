@@ -22,13 +22,16 @@ typedef struct
 } command_t;
 
 static const command_t commands[] = {
-    {"install", cmd_install, "[--force] FILE.rat...", "install package files"},
+    {"update", cmd_update, "", "get the package index of the repository"},
+    {"search", cmd_search, "[WORD]", "find packages in the index"},
+    {"install", cmd_install, "[--force] NAME|FILE.rat...", "install packages"},
     {"remove", cmd_remove, "NAME...", "remove installed packages"},
     {"list", cmd_list, "", "list the installed packages"},
     {"info", cmd_info, "NAME | FILE.rat", "show the details of a package"},
     {"files", cmd_files, "NAME", "list the files of an installed package"},
     {"owner", cmd_owner, "PATH...", "show which package owns a file"},
     {"verify", cmd_verify, "[NAME...]", "check installed files against the record"},
+    {"clean", cmd_clean, "", "remove the downloaded packages"},
 };
 
 #define COMMAND_COUNT (int)(sizeof(commands) / sizeof(commands[0]))
@@ -40,7 +43,7 @@ static void usage(FILE *out)
     {
         char left[64];
         snprintf(left, sizeof(left), "%s %s", commands[i].name, commands[i].arguments);
-        fprintf(out, "  %-32s %s\n", left, commands[i].summary);
+        fprintf(out, "  %-34s %s\n", left, commands[i].summary);
     }
     fprintf(out, "\nOptions:\n"
                  "  --root DIR   work on the root file system at DIR, not on /\n"

@@ -8,6 +8,9 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
 
 void out_error(const char *format, ...)
 {
@@ -76,4 +79,62 @@ rat_t *open_root(const options_t *options, bool write)
                     "finish it");
     }
     return rat;
+}
+
+void out_progress(void *context, const char *file, uint64_t done, uint64_t total)
+{
+    progress_t *progress = context;
+    if (!progress || !isatty(2))
+    {
+        return;
+    }
+    char have[32];
+    out_size(done, have, sizeof(have));
+    if (total > 0)
+    {
+        char all[32];
+        out_size(total, all, sizeof(all));
+        fprintf(stderr, "\r%s  %3u%%  %s of %s ", file, (unsigned)(done * 100 / total), have,
+                all);
+    }
+    else
+    {
+        fprintf(stderr, "\r%s  %s ", file, have);
+    }
+    progress->shown = true;
+}
+
+void out_progress_end(progress_t *progress)
+{
+    if (progress->shown)
+    {
+        fputc('\n', stderr);
+        progress->shown = false;
+    }
+}
+
+bool arg_is_file(const char *argument)
+{
+    size_t n = strlen(argument);
+    return strchr(argument, '/') || (n > 4 && strcmp(argument + n - 4, ".rat") == 0);
+}
+
+void warn_if_index_old(const rat_index_t *index)
+{
+    int64_t today = (int64_t)(time(NULL) / 86400);
+    int64_t age = today - index->generated_days;
+    if (age > INDEX_OLD_DAYS)
+    {
+        out_warning("the package index is %lld days old; run rat update", (long long)age);
+    }
+}
+
+bool need_root(const options_t *options, const char *command)
+{
+    if (geteuid() == 0 || strcmp(options->root, "/") != 0)
+    {
+        return true;
+    }
+    out_error("%s needs root; use su", command);
+    return false;
 }
