@@ -432,13 +432,13 @@ console. Everything below is implemented and working today.
   `sed`, `find`, `tar`, `sort`, `dd`, `bc`, `date` and about 90 more, all
   in one program (`/bin/sbase-box`) with a symbolic link for each tool
 - [Lua](https://www.lua.org/) 5.4 (MIT), the interpreter as `/bin/lua`,
-  built as a port without changes
+  built as a port without changes. It is a package: `rat install lua`
 - [SDL 3](https://libsdl.org/) (zlib licence), built as a port with a ginnOS
   video driver: each SDL window is a desktop window, drawn with SDL's
   software renderer, with keyboard, mouse, resizing and the clipboard;
   sound plays through SDL's OSS driver on `/dev/dsp`. Programs link the
-  static `libSDL3.a` from the sysroot. `sdldemo` tries it out (draw with
-  the mouse, Space plays a tone)
+  static `libSDL3.a` from the sysroot. The package `sdldemo` tries it out
+  (draw with the mouse, Space plays a tone)
 - [curl](https://curl.se/) (curl licence) and
   [mbedTLS](https://github.com/Mbed-TLS/mbedtls) (Apache 2.0), as ports
 - The system: `init`, `sh`, `su`, `passwd`, `id`, `clear`, `uptime`,
@@ -446,6 +446,8 @@ console. Everything below is implemented and working today.
   files), `apps` (list or start the desktop's programs), `display`,
   `kbdlayout`, `evtest` (print input events), `startde`
 - The network: `dhcp`, `ip`, `host`, `ping`, `fetch`
+- `rat`: the package manager. It installs packages by name from a signed
+  index on GitHub Releases, and removes and checks them
 - `gfetch`: the system at a glance, with Ginnungagap as the logo
 - `ze` (text editor for the console), and the `metaballs`, `gfxdemo` and
   `heimdemo` demos

@@ -12,12 +12,15 @@ The code: [`ports/`](https://github.com/lassedtu/ginnOS/tree/main/ports),
 | Port | What it gives | Build system |
 | --- | --- | --- |
 | `sbase` | the Unix tools (`ls`, `cat`, `grep`, `sed`, `tar` and more) as one program, `/bin/sbase-box`, with a link for each tool | Makefile |
-| `lua` | the Lua interpreter, `/bin/lua` | Makefile |
-| `sdl3` | SDL 3 as a library in the sysroot, with a video driver for the ginnOS desktop, and `/bin/sdldemo` | CMake, and a patch |
-| `mbedtls` | TLS libraries in the sysroot, and `/bin/mbedtls-selftest` | Makefile |
+| `lua` | the Lua interpreter, `/bin/lua`, as the rat package `lua` | Makefile |
+| `sdl3` | SDL 3 as a library in the sysroot, with a video driver for the ginnOS desktop, and `/bin/sdldemo` as the rat package `sdldemo` | CMake, and a patch |
+| `mbedtls` | TLS libraries in the sysroot, and `/bin/mbedtls-selftest` as the rat package `mbedtls-selftest` | Makefile |
 | `ca-certificates` | the certificate authorities, `/etc/ssl/certs/ca-certificates.crt` | none (a file) |
 | `curl` | `/bin/curl`, and `libcurl.a` in the sysroot | CMake |
 | `zlib` | `libz.a` (gzip and deflate) in the sysroot, for `rat` | none (the script compiles the sources) |
+
+The ports with a rat package are not in the image; install them with
+`rat install` (see [Packages](../use/packages.md)).
 
 `make` builds the ports in `PORTS`. To build fewer, name them:
 
