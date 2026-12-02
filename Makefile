@@ -4,6 +4,7 @@
 #   boot.mk    the old BIOS bootloader, and the disk layouts
 #   libc.mk    the C library and the sysroot
 #   ports.mk   programs from other projects (sbase)
+#   packages.mk  rat packages of the ports
 #   user.mk    our own libraries and programs
 #   image.mk   the root filesystem and the disk image
 #   test.mk    the in-kernel tests
@@ -14,6 +15,7 @@
 # make run        the disk image in QEMU
 # make test       the in-kernel tests
 # make host-test  the library and program tests on the host
+# make packages   the rat packages (build/packages/ or build/x86_64/packages/)
 
 .DEFAULT_GOAL := all
 
@@ -22,6 +24,7 @@ include mk/kernel.mk
 include mk/boot.mk
 include mk/libc.mk
 include mk/ports.mk
+include mk/packages.mk
 include mk/user.mk
 include mk/image.mk
 include mk/test.mk
