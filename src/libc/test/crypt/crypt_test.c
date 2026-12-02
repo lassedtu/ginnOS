@@ -6,6 +6,7 @@
  */
 
 #include "crypt.h"
+#include "sha2.h"
 #include "hosttest.h"
 
 #include <stdio.h>
@@ -26,6 +27,31 @@ static void check_sha(const char *text, const char *want)
     CHECK(strcmp(got, want) == 0);
 }
 
+/** the same digest when the data comes in parts of every size from 1 to 130 */
+static void check_sha_parts(void)
+{
+    char text[1000];
+    for (int i = 0; i < (int)sizeof(text); i++)
+    {
+        text[i] = (char)('a' + i % 26);
+    }
+    uint8_t whole[SHA256_DIGEST_LENGTH];
+    sha256(text, sizeof(text), whole);
+    for (size_t part = 1; part <= 130; part++)
+    {
+        SHA2_CTX ctx;
+        SHA256Init(&ctx);
+        for (size_t at = 0; at < sizeof(text); at += part)
+        {
+            size_t n = sizeof(text) - at < part ? sizeof(text) - at : part;
+            SHA256Update(&ctx, text + at, n);
+        }
+        uint8_t digest[SHA256_DIGEST_LENGTH];
+        SHA256Final(digest, &ctx);
+        CHECK(memcmp(digest, whole, sizeof(whole)) == 0);
+    }
+}
+
 static void check_crypt(const char *key, const char *setting, const char *want)
 {
     const char *got = crypt(key, setting);
@@ -36,6 +62,7 @@ static void check_crypt(const char *key, const char *setting, const char *want)
 
 int main(void)
 {
+    check_sha_parts();
     check_sha("", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     check_sha("abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     check_sha("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",

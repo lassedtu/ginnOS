@@ -37,6 +37,7 @@ that build scripts that add `-lm` or `-lpthread` still link.
 | Waiting on many files | `poll.h`, `sys/select.h` |
 | Network | `sys/socket.h`, `sys/un.h`, `netinet/in.h`, `netinet/tcp.h`, `arpa/inet.h`, `netdb.h` (`getaddrinfo` with DNS), `net/if.h` |
 | Users and passwords | `pwd.h`, `grp.h`, `shadow.h`, `crypt.h` (SHA-crypt, `$5$`) |
+| Hashes | `sha2.h` (SHA-256 in steps: `SHA256Init`, `SHA256Update`, `SHA256Final`), `sha256` in `crypt.h` |
 | Patterns | `regex.h` (POSIX basic and extended), `fnmatch.h` |
 | Random numbers | `sys/random.h` (`getrandom`), `stdlib.h` (`arc4random`) |
 | The system log | `syslog.h` (to the kernel log) |
