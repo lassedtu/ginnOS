@@ -125,6 +125,29 @@ kerr_t vfs_umount(const char *prefix)
     return slot ? KERR_OK : KERR_NOENT;
 }
 
+bool vfs_mount_at(uint32_t index, char *prefix_out, uint32_t prefix_size, fs_mount_t **mount_out)
+{
+    bool found = false;
+    uint32_t flags = spin_lock_irqsave(&mount_lock);
+    for (int i = 0; i < VFS_MOUNT_MAX; i++)
+    {
+        if (!mount_table[i].mount)
+        {
+            continue;
+        }
+        if (index-- == 0)
+        {
+            strncpy(prefix_out, mount_table[i].prefix, prefix_size - 1);
+            prefix_out[prefix_size - 1] = '\0';
+            *mount_out = mount_table[i].mount;
+            found = true;
+            break;
+        }
+    }
+    spin_unlock_irqrestore(&mount_lock, flags);
+    return found;
+}
+
 fs_mount_t *vfs_resolve_mount_path(const char *path, const char **rel_out)
 {
     if (!path || path[0] != '/')

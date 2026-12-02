@@ -354,6 +354,8 @@ kerr_t devfs_mount(fs_mount_t *mount)
     }
 
     mount->ops = &devfs_ops;
+    mount->type = "devfs";
+    mount->source = "devfs";
     mount->fs_data = NULL; // devfs reads the live registry; no per-mount state.
     mount->is_mounted = 1;
     return KERR_OK;

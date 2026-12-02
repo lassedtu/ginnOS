@@ -859,6 +859,8 @@ kerr_t tmpfs_mount(fs_mount_t *mount)
     root.mode = 01777;
 
     mount->ops = &tmpfs_ops;
+    mount->type = "tmpfs";
+    mount->source = "tmpfs";
     mount->fs_data = &root;
     mount->is_mounted = 1;
     return KERR_OK;

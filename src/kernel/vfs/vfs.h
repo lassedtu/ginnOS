@@ -43,6 +43,15 @@ kerr_t vfs_mount_root(fs_mount_t *mount);
 kerr_t vfs_mount(const char *prefix, fs_mount_t *mount);
 
 /**
+ * a mounted filesystem, by its place in the mount table (for /proc/mounts).
+ * @param index 0, 1, ... the entries in the order they were mounted.
+ * @param prefix_out gets the mount point.
+ * @param mount_out gets the filesystem.
+ * @return false when index is past the last entry.
+ */
+bool vfs_mount_at(uint32_t index, char *prefix_out, uint32_t prefix_size, fs_mount_t **mount_out);
+
+/**
  * unmount the filesystem at an exact path prefix.
  * @param prefix the mount point to remove.
  * @return KERR_OK on success, KERR_NOENT if nothing is mounted there.

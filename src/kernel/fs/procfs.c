@@ -15,6 +15,7 @@
 #include "kernel/time/timer.h"
 #include "kernel/net/netif.h"
 #include "kernel/vfs/stat.h"
+#include "kernel/vfs/vfs.h"
 
 /**
  * @file procfs.c
@@ -58,9 +59,9 @@ typedef struct
 } procfs_node_t;
 
 // the files of the root that are not process directories
-static const char *const root_files[] = {"meminfo", "uptime", "pci",  "interrupts",
-                                         "audio",   "net",    "self"};
-#define ROOT_FILE_COUNT 7
+static const char *const root_files[] = {"meminfo", "uptime", "pci",    "interrupts",
+                                         "audio",   "net",    "mounts", "self"};
+#define ROOT_FILE_COUNT 8
 
 /*
  * the kernel's formatter writes one character at a time to a function
@@ -173,6 +174,17 @@ static bool make_text(procfs_node_t *node, const char *name, uint32_t pid)
                    (unsigned long)n->tx_packets, (unsigned long)n->tx_bytes, n->tx_dropped);
         }
     }
+    else if (strcmp(name, "mounts") == 0)
+    {
+        // as Linux: the device, the mount point, the type, the options, 0 0
+        char prefix[VFS_PATH_MAX];
+        fs_mount_t *mount;
+        for (uint32_t i = 0; vfs_mount_at(i, prefix, sizeof(prefix), &mount); i++)
+        {
+            FORMAT("%s %s %s rw 0 0\n", mount->source ? mount->source : "none", prefix,
+                   mount->type ? mount->type : "unknown");
+        }
+    }
     else if (strcmp(name, "interrupts") == 0)
     {
         // the device, the mode, the vector or IRQ line, the count
@@ -279,7 +291,8 @@ static kerr_t resolve(const char *path, procfs_node_t *node)
 
     if (*rest != '\0' || (strcmp(path, "meminfo") != 0 && strcmp(path, "uptime") != 0 &&
                            strcmp(path, "pci") != 0 && strcmp(path, "interrupts") != 0 &&
-                           strcmp(path, "audio") != 0 && strcmp(path, "net") != 0))
+                           strcmp(path, "audio") != 0 && strcmp(path, "net") != 0 &&
+                           strcmp(path, "mounts") != 0))
     {
         return KERR_NOENT;
     }
@@ -515,6 +528,8 @@ kerr_t procfs_mount(fs_mount_t *mount)
         return KERR_INVAL;
     }
     mount->ops = &procfs_ops;
+    mount->type = "procfs";
+    mount->source = "proc";
     mount->fs_data = NULL;
     mount->is_mounted = 1;
     return KERR_OK;
