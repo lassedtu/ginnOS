@@ -5,12 +5,16 @@
  * @brief the parts of librat that its source files share.
  */
 
+#include "conf.h"
 #include "rat.h"
 
 #include <stdio.h>
 
 /** the most members in a package */
 #define RAT_ENTRIES_MAX 65536
+
+/** the longest description and licence */
+#define RAT_TEXT_MAX 512
 
 /** the largest .RATINFO */
 #define RAT_RATINFO_MAX 65536
@@ -109,6 +113,26 @@ void rat_entry_clear(rat_entry_t *entry);
  * @return 0, or -1.
  */
 int rat_parse_info(const char *text, rat_info_t *info, rat_error_t *err);
+
+/**
+ * fill info from one section of a parsed file and check its fields.
+ * @param where the place for messages: ".RATINFO" or "index.conf [lua]".
+ * @return 0, or -1.
+ */
+int rat_info_from_conf(const conf_t *conf, const char *section, const char *where,
+                       rat_info_t *info, rat_error_t *err);
+
+/** a version: 1 to RAT_VERSION_MAX characters of 0-9 a-z A-Z . + ~ _ */
+bool rat_version_ok(const char *version);
+
+/** a text field: at most RAT_TEXT_MAX bytes, and no control characters */
+bool rat_text_ok(const char *text);
+
+/**
+ * a whole number of decimal digits only, at most max.
+ * @return 0, or -1.
+ */
+int rat_parse_number(const char *text, uint64_t max, uint64_t *out);
 
 /** sort entries by path */
 void rat_sort_entries(rat_entry_t *entries, int count);
