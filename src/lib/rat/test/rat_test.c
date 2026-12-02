@@ -11,6 +11,7 @@
 #include "internal.h"
 #include "rat.h"
 #include "tarball.h"
+#include "testutil.h"
 
 #include <errno.h>
 #include <execinfo.h>
@@ -21,132 +22,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-#ifdef __x86_64__
-#define ARCH "x86_64"
-#else
-#define ARCH "i686"
-#endif
-
-static const char *const LUA_TEXT = "print('hello')\n";
-static const char *const DOC_TEXT = "the licence\n";
-
-static bool same(const char *a, const char *b)
-{
-    return a && b && strcmp(a, b) == 0;
-}
-
-static bool contains(const char *text, const char *part)
-{
-    return strstr(text, part) != NULL;
-}
-
-/** a .RATINFO with the name and version, for any architecture */
-static void ratinfo_text(char *out, size_t size, const char *name, const char *version,
-                         unsigned long installed_size)
-{
-    snprintf(out, size,
-             "[package]\nname = %s\nversion = %s\nrelease = 1\narch = any\n"
-             "description = A test package\nlicence = MIT\ninstalled_size = %lu\n",
-             name, version, installed_size);
-}
-
-/** start a package: open it and write .RATINFO */
-static gzFile start_package(const char *path, const char *name, const char *version)
-{
-    char info[512];
-    ratinfo_text(info, sizeof(info), name, version, 100000);
-    gzFile gz = tb_open(path);
-    tb_member(gz, ".RATINFO", '0', 0644, info, strlen(info), NULL);
-    return gz;
-}
-
-/**
- * the package "demo": bin/demo, a link bin/demo-link to it, and the
- * folder share/demo with a document.
- */
-static void make_demo(const char *path, const char *name, const char *version)
-{
-    gzFile gz = start_package(path, name, version);
-    char file[64];
-    char link[64];
-    char share[64];
-    char doc[96];
-    snprintf(file, sizeof(file), "bin/%s", name);
-    snprintf(link, sizeof(link), "bin/%s-link", name);
-    snprintf(share, sizeof(share), "share/%s", name);
-    snprintf(doc, sizeof(doc), "share/%s/doc", name);
-    tb_member(gz, "bin/", '5', 0755, NULL, 0, NULL);
-    tb_member(gz, file, '0', 0755, LUA_TEXT, strlen(LUA_TEXT), NULL);
-    tb_member(gz, link, '2', 0777, NULL, 0, name);
-    tb_member(gz, "share", '5', 0755, NULL, 0, NULL);
-    tb_member(gz, share, '5', 0755, NULL, 0, NULL);
-    tb_member(gz, doc, '0', 0644, DOC_TEXT, strlen(DOC_TEXT), NULL);
-    tb_close(gz);
-}
-
-static char work[512];
-
-/** a path in the work folder */
-static const char *at(const char *rel)
-{
-    static char paths[8][768];
-    static int next;
-    char *path = paths[next++ % 8];
-    snprintf(path, sizeof(paths[0]), "%s/%s", work, rel);
-    return path;
-}
-
-static void write_text(const char *path, const char *text)
-{
-    FILE *f = fopen(path, "w");
-    if (f)
-    {
-        fputs(text, f);
-        fclose(f);
-    }
-}
-
-static bool exists(const char *path)
-{
-    struct stat st;
-    return lstat(path, &st) == 0;
-}
-
-/**
- * a new root folder: bin (with bin/sh), etc/passwd and an empty rat
- * database. base.files lists them.
- */
-static void new_root(void)
-{
-    rat_remove_tree(at("root"));
-    rat_mkdirs(at("root/" RAT_DB_DIR "/installed"), 0755);
-    mkdir(at("root/bin"), 0755);
-    mkdir(at("root/etc"), 0755);
-    write_text(at("root/bin/sh"), "base shell\n");
-    write_text(at("root/etc/passwd"), "root\n");
-    write_text(at("root/" RAT_DB_DIR "/base.files"), "# base\nbin\nbin/sh\netc\netc/passwd\n");
-}
-
-static void ignore_note(void *context, const char *text)
-{
-    (void)context;
-    (void)text;
-}
-
-/** keeps the last note, and counts them */
-typedef struct
-{
-    char last[RAT_ERROR_MAX];
-    int count;
-} notes_t;
-
-static void keep_note(void *context, const char *text)
-{
-    notes_t *notes = context;
-    snprintf(notes->last, sizeof(notes->last), "%s", text);
-    notes->count++;
-}
 
 static void test_good_package(void)
 {
@@ -389,24 +264,6 @@ static void test_bad_archives(void)
     rat_package_t package;
     rat_error_t err;
     CHECK(rat_package_read(at("missing.rat"), ARCH, &package, &err) == -1);
-}
-
-/** open the test root for writing */
-static rat_t *open_root(void)
-{
-    rat_error_t err;
-    rat_t *rat = rat_open(at("root"), true, &err);
-    CHECK(rat != NULL);
-    if (!rat)
-    {
-        printf("  rat_open: %s\n", err.message);
-    }
-    return rat;
-}
-
-static int install(rat_t *rat, const char *file, unsigned flags, notes_t *notes, rat_error_t *err)
-{
-    return rat_install_file(rat, file, flags, notes ? keep_note : ignore_note, notes, err);
 }
 
 static void test_install_and_queries(void)
@@ -727,9 +584,7 @@ int main(void)
 {
     signal(SIGABRT, on_abort);
     setvbuf(stdout, NULL, _IONBF, 0); // the output before an abort is not lost
-    snprintf(work, sizeof(work), "%s/work", getcwd(NULL, 0));
-    rat_remove_tree(work);
-    mkdir(work, 0755);
+    testutil_start();
 
     test_names();
     test_good_package();
