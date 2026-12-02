@@ -117,6 +117,11 @@ Install the headers into `<sysroot>/usr/include` and the archive into
 new release does not have goes away. See
 [`ports/mbedtls/build.sh`](https://github.com/lassedtu/ginnOS/blob/main/ports/mbedtls/build.sh).
 
+### A package
+
+Add `ports/<name>/package.conf`, and `make packages` makes a rat
+package from the port. See [Make a package](packages.md).
+
 ## When the program does not build
 
 | Problem | What to do |

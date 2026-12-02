@@ -17,6 +17,7 @@ page for each header, made from these comments.
 | mime | finds the type and the icon of a file | [`mime.h`](https://github.com/lassedtu/ginnOS/blob/main/src/lib/mime/include/mime.h) |
 | icon | draws icons from the icon packs in `/usr/share/icons` | [`icon.h`](https://github.com/lassedtu/ginnOS/blob/main/src/lib/icon/include/icon.h) |
 | image | loads PNG, JPEG and BMP files into gfx buffers (with stb_image) | [`image.h`](https://github.com/lassedtu/ginnOS/blob/main/src/lib/image/include/image.h) |
+| rat | reads, installs and removes packages (see [The package manager](../internals/packages.md)). Needs `libz.a` from the zlib port | [`rat.h`](https://github.com/lassedtu/ginnOS/blob/main/src/lib/rat/include/rat.h) |
 | vt | a terminal emulator without a screen: bytes go in, a grid of cells comes out | [`vt.h`](https://github.com/lassedtu/ginnOS/blob/main/src/lib/vt/include/vt.h) |
 
 Most apps use idunn, which uses the other libraries. Use gfx and
