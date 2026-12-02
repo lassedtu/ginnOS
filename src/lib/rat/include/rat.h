@@ -81,6 +81,25 @@ typedef struct
     char *ratinfo;        // the text of .RATINFO
 } rat_package_t;
 
+/** a package of the index of the repository */
+typedef struct
+{
+    rat_info_t info;    // installed is NULL
+    char *file;         // the file name: <name>-<version>-<release>-<arch>.rat
+    uint64_t size;      // the size of the file in bytes
+    uint8_t sha256[32]; // the SHA-256 of the file
+} rat_remote_t;
+
+/** the index of the repository, after its signature was checked */
+typedef struct
+{
+    rat_remote_t *packages; // sorted by name
+    int count;
+    uint64_t sequence;      // a larger number for each new index
+    char generated[11];     // the day the index was made: "YYYY-MM-DD"
+    int64_t generated_days; // the same day, as days from 1970-01-01
+} rat_index_t;
+
 /** an open root folder */
 typedef struct rat rat_t;
 
@@ -208,3 +227,28 @@ void rat_entries_free(rat_entry_t *entries, int count);
  * '+' and '.', the first a letter or a digit.
  */
 bool rat_name_ok(const char *name);
+
+/** release the memory of an index (not the struct itself). */
+void rat_index_free(rat_index_t *index);
+
+/**
+ * a package of the index by name.
+ * @return the package, or NULL if the index does not have it.
+ */
+const rat_remote_t *rat_index_find(const rat_index_t *index, const char *name);
+
+/**
+ * true if word is in the name or the description of the package, without
+ * a difference between capitals and small letters.
+ */
+bool rat_remote_matches(const rat_remote_t *remote, const char *word);
+
+/**
+ * the names in the index that are near a name that it does not have, for
+ * a "did you mean" message: one or two letters different, or a name that
+ * contains it.
+ * @param names_out gets pointers into the index.
+ * @return the number of names, at most max.
+ */
+int rat_index_similar(const rat_index_t *index, const char *name, const char **names_out,
+                      int max);

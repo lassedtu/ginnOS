@@ -600,5 +600,6 @@ int main(void)
     test_lock_and_open();
     test_damaged_record();
     test_signatures();
+    test_index();
     return hosttest_done("rat");
 }

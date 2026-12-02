@@ -1,7 +1,7 @@
 TEST         := rat
-SRCS         := rat_test.c signature_test.c signer.c tarball.c testutil.c
-LIB_SRCS     := $(addprefix ../,archive.c db.c info.c install.c open.c query.c remove.c \
-                signature.c txn.c util.c) ../../../libc/src/sha2.c
+SRCS         := rat_test.c index_test.c signature_test.c signer.c tarball.c testutil.c
+LIB_SRCS     := $(addprefix ../,archive.c db.c index.c info.c install.c open.c query.c \
+                remove.c signature.c txn.c util.c) ../../../libc/src/sha2.c
 LIBS         := conf
 
 # mbedtls for the host, from the source that the mbedtls port fetched

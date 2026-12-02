@@ -10,6 +10,13 @@
 
 #include <stdio.h>
 
+/** the architecture of this machine, as packages name it */
+#ifdef __x86_64__
+#define RAT_MACHINE_ARCH "x86_64"
+#else
+#define RAT_MACHINE_ARCH "i686"
+#endif
+
 /** the most members in a package */
 #define RAT_ENTRIES_MAX 65536
 
@@ -248,3 +255,14 @@ const rat_owned_t *rat_owners_find(const rat_owners_t *owners, const char *path,
  */
 int rat_signature_check(const rat_t *rat, const void *data, size_t size, const void *signature,
                         size_t signature_size, rat_error_t *err);
+
+/**
+ * read the text of index.conf and check every field. the signature must
+ * be checked before.
+ * @param arch the architecture that the index must be for.
+ * @return 0, or -1.
+ */
+int rat_index_parse(const char *text, const char *arch, rat_index_t *index, rat_error_t *err);
+
+/** release the strings of one package of an index */
+void rat_remote_clear(rat_remote_t *remote);
