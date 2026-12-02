@@ -4,7 +4,7 @@
 #   boot.mk    the old BIOS bootloader, and the disk layouts
 #   libc.mk    the C library and the sysroot
 #   ports.mk   programs from other projects (sbase)
-#   packages.mk  rat packages of the ports
+#   packages.mk  rat packages of the ports, and the repository
 #   user.mk    our own libraries and programs
 #   image.mk   the root filesystem and the disk image
 #   test.mk    the in-kernel tests
@@ -16,6 +16,8 @@
 # make test       the in-kernel tests
 # make host-test  the library and program tests on the host
 # make packages   the rat packages (build/packages/ or build/x86_64/packages/)
+# make repo       the packages with a signed index.conf (RAT_KEY is the key)
+# make publish    the repository on the GitHub release packages-<arch>
 
 .DEFAULT_GOAL := all
 
