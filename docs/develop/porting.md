@@ -17,6 +17,7 @@ The code: [`ports/`](https://github.com/lassedtu/ginnOS/tree/main/ports),
 | `mbedtls` | TLS libraries in the sysroot, and `/bin/mbedtls-selftest` | Makefile |
 | `ca-certificates` | the certificate authorities, `/etc/ssl/certs/ca-certificates.crt` | none (a file) |
 | `curl` | `/bin/curl`, and `libcurl.a` in the sysroot | CMake |
+| `zlib` | `libz.a` (gzip and deflate) in the sysroot, for `rat` | none (the script compiles the sources) |
 
 `make` builds the ports in `PORTS`. To build fewer, name them:
 

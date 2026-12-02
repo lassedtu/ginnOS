@@ -45,7 +45,7 @@ Give an option on the `make` command line, for example
 | Option | Default | What it does |
 | --- | --- | --- |
 | `ARCH` | `i686` | `x86_64` builds the 64-bit system |
-| `PORTS` | `sbase lua sdl3 mbedtls ca-certificates curl` | the ports to build; `PORTS=` builds none |
+| `PORTS` | `sbase lua sdl3 mbedtls ca-certificates curl zlib` | the ports to build; `PORTS=` builds none |
 | `RESOLUTION` | `1440x900` | the size of the QEMU window and of the wallpaper |
 | `QEMU_VGA` | `virtio` | `std` gives the plain VGA card, fixed at `RESOLUTION` |
 | `BOOT_RESOLUTION` | empty | the screen size that the first boot entry asks for; empty lets Limine select it |

@@ -12,13 +12,13 @@
 #
 # PORTS lists the ports to build. mbedtls is a library (TLS for fetch and
 # curl, which are built after it); ca-certificates is the list of
-# authorities TLS trusts. PORTS= builds none (the image then has no ls, cat
+# authorities TLS trusts; zlib is a library (gzip, for rat). PORTS= builds none (the image then has no ls, cat
 # and the other Unix tools, which sbase gives, no curl, and fetch has no
 # https). sdl3 and curl need cmake on the build host.
 
 .PHONY: ports
 
-PORTS         ?= sbase lua sdl3 mbedtls ca-certificates curl
+PORTS         ?= sbase lua sdl3 mbedtls ca-certificates curl zlib
 TOOLCHAIN_BIN ?= $(abspath tools/toolchain/prefix/bin)
 PORT_CROSS    := $(TOOLCHAIN_BIN)/$(ARCH)-ginnos-
 PORTS_DIR     := $(BUILD_DIR)/ports
