@@ -17,17 +17,19 @@ USER_MAKE_VARS := CROSS=$(CROSS) BUILD_ROOT=$(abspath $(BUILD_DIR)) \
                   TOOLCHAIN_FLAGS="$(TOOLCHAIN_FLAGS)"
 
 # user libraries (src/lib/<name>/, see src/lib/lib.mk), built before the
-# programs that use them
+# programs that use them. a library can use a library port (librat uses
+# zlib): those ports come first.
 USER_LIB_DIRS := $(sort $(patsubst %/Makefile,%,$(wildcard src/lib/*/Makefile)))
+USER_LIB_PORTS := $(filter %/zlib.done,$(PORT_STAMPS))
 
-user-libs: $(LIBC_A)
+user-libs: $(LIBC_A) $(USER_LIB_PORTS)
 	@for d in $(USER_LIB_DIRS); do \
 		$(MAKE) --no-print-directory -C $$d $(USER_MAKE_VARS) || exit 1; \
 	done
 
 # delegate to per-program Makefiles. a program can use a library port
-# (fetch uses mbedtls): those ports come first.
-USER_PORT_LIBS := $(filter %/mbedtls.done,$(PORT_STAMPS))
+# (fetch uses mbedtls, rat uses zlib): those ports come first.
+USER_PORT_LIBS := $(filter %/mbedtls.done %/zlib.done,$(PORT_STAMPS))
 user-programs: $(USER_CRT0) $(LIBC_A) user-libs $(USER_PORT_LIBS)
 	@for d in $(USER_PROG_DIRS); do \
 		$(MAKE) --no-print-directory -C $$d $(USER_MAKE_VARS) || exit 1; \

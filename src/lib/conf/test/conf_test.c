@@ -216,8 +216,25 @@ static void test_files(void)
     CHECK(conf_open("") == NULL);
 }
 
+static void test_sections(void)
+{
+    conf_t *c = conf_from_text("top = x\n[a]\nk = 1\n[b]\n[a]\nj = 2\n", "[c]\n[b]\nm = 3\n[d]\n");
+    CHECK(same(conf_section(c, 0), "a"));
+    CHECK(same(conf_section(c, 1), "b"));
+    CHECK(same(conf_section(c, 2), "c"));
+    CHECK(same(conf_section(c, 3), "d"));
+    CHECK(conf_section(c, 4) == NULL);
+    CHECK(conf_section(c, -1) == NULL);
+    conf_free(c);
+
+    c = conf_from_text(NULL, "just = keys\n");
+    CHECK(conf_section(c, 0) == NULL);
+    conf_free(c);
+}
+
 int main(void)
 {
+    test_sections();
     test_reading();
     test_layers();
     test_writing();

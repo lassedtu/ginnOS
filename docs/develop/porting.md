@@ -17,6 +17,7 @@ The code: [`ports/`](https://github.com/lassedtu/ginnOS/tree/main/ports),
 | `mbedtls` | TLS libraries in the sysroot, and `/bin/mbedtls-selftest` | Makefile |
 | `ca-certificates` | the certificate authorities, `/etc/ssl/certs/ca-certificates.crt` | none (a file) |
 | `curl` | `/bin/curl`, and `libcurl.a` in the sysroot | CMake |
+| `zlib` | `libz.a` (gzip and deflate) in the sysroot, for `rat` | none (the script compiles the sources) |
 
 `make` builds the ports in `PORTS`. To build fewer, name them:
 
@@ -115,6 +116,11 @@ Install the headers into `<sysroot>/usr/include` and the archive into
 `<sysroot>/usr/lib`. Remove the old copy first, so that a file that the
 new release does not have goes away. See
 [`ports/mbedtls/build.sh`](https://github.com/lassedtu/ginnOS/blob/main/ports/mbedtls/build.sh).
+
+### A package
+
+Add `ports/<name>/package.conf`, and `make packages` makes a rat
+package from the port. See [Make a package](packages.md).
 
 ## When the program does not build
 

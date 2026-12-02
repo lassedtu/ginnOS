@@ -140,6 +140,8 @@ struct fs_mount
     const fs_ops_t *ops;  // filesystem operations vtable (set by fs_mount)
     ext2_volume_t ext2;   // embedded ext2_volume_t representing the mounted filesystem (not a pointer)
     void *fs_data;        // generic per-mount state for non-ext2 filesystems (devfs, procfs, ...)
+    const char *type;     // the filesystem type for /proc/mounts: "ext2", "devfs", ...
+    const char *source;   // the device for /proc/mounts ("hda1", "ram0"), or the type
     uint8_t is_mounted; // flag indicating whether the filesystem is successfully mounted (1 for mounted, 0 for not mounted)
 };
 

@@ -18,6 +18,8 @@ them.
   block cache, devfs, tmpfs and procfs.
 - [The network stack](network.md): the layers, the routes, the sockets
   and Unix sockets.
+- [The package manager](packages.md): the package file, the
+  database, and the transactions of librat.
 - [Random numbers](random.md): the pool, the generator, and
   `getrandom`.
 - [The desktop stack](desktop.md): the display, heimdalld, its
@@ -42,7 +44,7 @@ them.
 | `src/fs/ext2/` | the ext2 filesystem |
 | `src/test/` | the kernel tests for `make test` |
 | `src/libc/` | the C library, with its headers in `src/libc/include/` and its tests in `src/libc/test/` |
-| `src/lib/` | the libraries for programs: gfx, bragi, idunn, heimdall, conf, apps, mime, icon, image, vt |
+| `src/lib/` | the libraries for programs: gfx, bragi, idunn, heimdall, conf, apps, mime, icon, image, vt, rat |
 | `src/user/` | the programs: init, the shell, the desktop and its apps, the network tools, the test programs |
 | `ports/` | the build scripts for programs from other projects |
 | `linker/` | the linker scripts |

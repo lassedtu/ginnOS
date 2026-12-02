@@ -67,6 +67,7 @@ rootfs-image: $(ROOTFS_KERNEL) user-programs $(PORT_STAMPS) $(if $(filter 1,$(IC
 			cp "$$wad" "$(ROOTFS_STAGING)/usr/share/doom/$$name"; \
 		done; \
 	fi
+	$(PYTHON) -I tools/rat/base_files.py $(ROOTFS_STAGING)
 	$(PYTHON) $(EXT2_IMAGE_TOOL) \
 		--source "$(ROOTFS_STAGING)" \
 		--output "$(ROOTFS_IMAGE)" \

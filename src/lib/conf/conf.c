@@ -457,6 +457,46 @@ const char *conf_get(const conf_t *conf, const char *section, const char *key,
     return fallback;
 }
 
+/** true if a [name] line before line before has the same name */
+static bool section_seen(const doc_t *doc, int before, const char *name)
+{
+    for (int i = 0; i < before; i++)
+    {
+        if (doc->lines[i].kind == LINE_SECTION && strcmp(doc->lines[i].section, name) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+const char *conf_section(const conf_t *conf, int index)
+{
+    if (!conf || index < 0)
+    {
+        return NULL;
+    }
+    const doc_t *docs[2] = {&conf->system, &conf->user};
+    for (int d = 0; d < 2; d++)
+    {
+        const doc_t *doc = docs[d];
+        for (int i = 0; i < doc->count; i++)
+        {
+            const char *name = doc->lines[i].section;
+            if (doc->lines[i].kind != LINE_SECTION || section_seen(doc, i, name) ||
+                (d == 1 && section_seen(&conf->system, conf->system.count, name)))
+            {
+                continue;
+            }
+            if (index-- == 0)
+            {
+                return name;
+            }
+        }
+    }
+    return NULL;
+}
+
 long conf_get_int(const conf_t *conf, const char *section, const char *key, long fallback)
 {
     const char *text = conf_get(conf, section, key, NULL);

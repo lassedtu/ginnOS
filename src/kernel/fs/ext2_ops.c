@@ -454,5 +454,7 @@ kerr_t ext2_ops_mount(fs_mount_t *mount, block_device_t *device)
     }
 
     mount->ops = &ext2_ops;
+    mount->type = "ext2";
+    mount->source = "ext2"; // the caller sets the device name
     return KERR_OK;
 }

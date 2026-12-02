@@ -69,6 +69,17 @@ const char *conf_get(const conf_t *conf, const char *section, const char *key,
                      const char *fallback);
 
 /**
+ * the name of a section, to go through all of them: index 0, 1, ... until
+ * NULL. the sections of the system file come first, then the sections
+ * that only the user's file has, each in file order and each name one
+ * time. only a [name] line makes a section; keys before the first
+ * [section] are not one.
+ * @return the name, or NULL when index is past the last section. the
+ *         string is valid until the next set, unset or free.
+ */
+const char *conf_section(const conf_t *conf, int index);
+
+/**
  * a whole number: decimal, or hexadecimal with 0x.
  * @return fallback if the key is not there or is not a number.
  */

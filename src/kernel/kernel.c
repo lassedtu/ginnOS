@@ -121,12 +121,16 @@ static void register_block_device(device_t *device, const char *name, block_devi
 /**
  * use a partition as the root: read it through a sector cache (the cache
  * is optional; without memory for it the disk is read directly).
+ * @param part_name the name of the partition in /dev.
+ * @param name_out gets part_name.
  */
-static block_device_t *use_disk_root(partition_device_t *part, const char *disk_name)
+static block_device_t *use_disk_root(partition_device_t *part, const char *disk_name,
+                                     const char *part_name, const char **name_out)
 {
     static block_cache_t root_cache;
 
     KLOG_INFO("kernel: root filesystem on %s", disk_name);
+    *name_out = part_name;
     if (kerr_failed(block_cache_init(&root_cache, &part->block)))
     {
         KLOG_WARN("kernel: no memory for the block cache; reading the disk directly");
@@ -147,9 +151,10 @@ static block_device_t *use_disk_root(partition_device_t *part, const char *disk_
  * the kernel only reads the partition tables and superblocks of the other
  * disks and partitions: it never writes to a disk of another operating
  * system on real hardware.
+ * @param name_out gets the name of the root device in /dev.
  * @return the root device, or NULL if there is none.
  */
-static block_device_t *find_root_device(const boot_info_t *boot)
+static block_device_t *find_root_device(const boot_info_t *boot, const char **name_out)
 {
     // all static: the devices exist for the life of the kernel
     static ata_device_t ata;
@@ -167,7 +172,7 @@ static block_device_t *find_root_device(const boot_info_t *boot)
         if (partition_find_ginnos_root(&part, &ata.block))
         {
             register_block_device(&part_device, "hda1", &part.block);
-            return use_disk_root(&part, "the ATA disk");
+            return use_disk_root(&part, "the ATA disk", "hda1", name_out);
         }
         KLOG_WARN("kernel: the ATA disk has no ginnOS root partition; not used");
     }
@@ -180,7 +185,7 @@ static block_device_t *find_root_device(const boot_info_t *boot)
         if (partition_find_ginnos_root(&part, &disk->block))
         {
             register_block_device(&part_device, "root", &part.block);
-            return use_disk_root(&part, sata_names[i]);
+            return use_disk_root(&part, sata_names[i], "root", name_out);
         }
     }
 
@@ -192,7 +197,7 @@ static block_device_t *find_root_device(const boot_info_t *boot)
         if (partition_find_ginnos_root(&part, &nvme->block))
         {
             register_block_device(&part_device, "root", &part.block);
-            return use_disk_root(&part, "nvme0");
+            return use_disk_root(&part, "nvme0", "root", name_out);
         }
     }
 
@@ -203,6 +208,7 @@ static block_device_t *find_root_device(const boot_info_t *boot)
                            boot->initrd_end - boot->initrd_start))
     {
         register_block_device(&ram_device, "ram0", &ramdisk.block);
+        *name_out = "ram0";
         KLOG_INFO("kernel: root filesystem in RAM (a boot module); changes are lost at reboot");
         printf("Kernel: the root filesystem is in RAM. Changes are lost at reboot.\r\n");
         return &ramdisk.block;
@@ -328,7 +334,8 @@ void kernel_main(boot_info_t *boot)
     // can arrive before this point because the CPU holds IF=0 from boot.
     arch_enable_interrupts();
 
-    block_device_t *root_device = find_root_device(boot);
+    const char *root_name = NULL;
+    block_device_t *root_device = find_root_device(boot, &root_name);
     if (!root_device)
     {
         kernel_panic("no root filesystem: no ginnOS disk and no root image");
@@ -338,6 +345,7 @@ void kernel_main(boot_info_t *boot)
     {
         kernel_panic("EXT2 mount failed");
     }
+    mount.source = root_name;
 
     if (kerr_failed(vfs_mount_root(&mount)))
     {
