@@ -43,7 +43,7 @@ static void usage(FILE *out)
     {
         char left[64];
         snprintf(left, sizeof(left), "%s %s", commands[i].name, commands[i].arguments);
-        fprintf(out, "  %-34s %s\n", left, commands[i].summary);
+        fprintf(out, "  %-35s %s\n", left, commands[i].summary);
     }
     fprintf(out, "\nOptions:\n"
                  "  --root DIR   work on the root file system at DIR, not on /\n"

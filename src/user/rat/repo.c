@@ -73,13 +73,23 @@ int cmd_search(const options_t *options, int argc, char **argv)
     warn_if_index_old(&index);
 
     const char *word = argc == 1 ? argv[0] : "";
+    // the columns are as wide as the longest name and version that match
     int name_width = 4;
+    int version_width = 7;
+    int found = 0;
     for (int i = 0; i < index.count; i++)
     {
-        int n = (int)strlen(index.packages[i].info.name);
-        name_width = n > name_width ? n : name_width;
+        const rat_remote_t *remote = &index.packages[i];
+        if (rat_remote_matches(remote, word))
+        {
+            int n = (int)strlen(remote->info.name);
+            name_width = n > name_width ? n : name_width;
+            n = (int)strlen(remote->info.version) + 1 + snprintf(NULL, 0, "%ld",
+                                                                  remote->info.release);
+            version_width = n > version_width ? n : version_width;
+            found++;
+        }
     }
-    int found = 0;
     for (int i = 0; i < index.count; i++)
     {
         const rat_remote_t *remote = &index.packages[i];
@@ -96,9 +106,9 @@ int cmd_search(const options_t *options, int argc, char **argv)
         }
         char version[RAT_VERSION_MAX + 24];
         snprintf(version, sizeof(version), "%s-%ld", remote->info.version, remote->info.release);
-        printf("%-*s  %-12s  %-9s  %s\n", name_width, remote->info.name, version,
-               installed ? "installed" : "", remote->info.description);
-        found++;
+        // an installed package has a '*' before its name
+        printf("%c %-*s  %-*s  %s\n", installed ? '*' : ' ', name_width, remote->info.name,
+               version_width, version, remote->info.description);
     }
     int status = EXIT_OK;
     if (found == 0)
