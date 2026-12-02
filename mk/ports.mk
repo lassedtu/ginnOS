@@ -7,14 +7,18 @@
 # keeps), builds it in the work folder, and puts the files for the image
 # into the root folder (bin/, usr/share/...). the image gets the root
 # folders after our own programs; a file that both have stops the build.
+# a port with a package.conf is a rat package and not in the image (see
+# mk/packages.mk).
 # a library (SDL) installs its headers and archive into the sysroot
 # (usr/include, usr/lib), where the ports after it find them.
 #
 # PORTS lists the ports to build. mbedtls is a library (TLS for fetch and
 # curl, which are built after it); ca-certificates is the list of
-# authorities TLS trusts; zlib is a library (gzip, for rat). PORTS= builds none (the image then has no ls, cat
-# and the other Unix tools, which sbase gives, no curl, and fetch has no
-# https). sdl3 and curl need cmake on the build host.
+# authorities TLS trusts; zlib is a library (gzip, for rat). lua, the
+# demo of sdl3 and the self test of mbedtls are rat packages. PORTS=
+# builds none (the image then has no ls, cat and the other Unix tools,
+# which sbase gives, no curl, no rat, and fetch has no https). sdl3 and
+# curl need cmake on the build host.
 
 .PHONY: ports
 
@@ -24,7 +28,6 @@ PORT_CROSS    := $(TOOLCHAIN_BIN)/$(ARCH)-ginnos-
 PORTS_DIR     := $(BUILD_DIR)/ports
 PORT_SOURCES  := $(abspath build/sources)
 PORT_STAMPS   := $(foreach p,$(PORTS),$(PORTS_DIR)/$(p).done)
-PORT_ROOTS    := $(foreach p,$(PORTS),$(PORTS_DIR)/$(p)/root)
 
 ports: $(PORT_STAMPS)
 
