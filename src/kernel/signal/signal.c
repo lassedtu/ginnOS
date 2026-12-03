@@ -11,6 +11,7 @@
 #include "kernel/process/process.h"
 #include "kernel/process/wait_status.h"
 #include "kernel/scheduler/scheduler.h"
+#include "kernel/sync/atomic.h"
 #include "kernel/syscall/syscall.h"
 #include "kernel/syscall/syscall_internal.h"
 #include "kernel/time/timer.h"
@@ -29,9 +30,12 @@
  * sigaction, which calls sigreturn to restore the registers saved in the
  * frame.
  *
- * locking: the signal state of a process changes with interrupts masked,
- * since signals are also sent from interrupt handlers (alarms, and later
- * the keyboard).
+ * locking: signal_lock guards the signal state of every process (the
+ * pending and blocked masks, the handlers, the stop and continue state).
+ * signals are also sent from interrupt handlers (alarms, the keyboard),
+ * so it is taken with interrupts masked. it nests outside the process
+ * table lock and sched_lock. Linux has a lock for each process
+ * (sighand->siglock); one lock for all is the small form.
  */
 
 // the signals whose default action is to stop the process
@@ -49,6 +53,10 @@
 
 // where processes in sigsuspend sleep; only signals wake them
 static wait_queue_t sigsuspend_queue;
+
+static spinlock_t signal_lock;
+
+static void send_locked(process_t *proc, int sig);
 
 /**
  * the registers a handler's frame keeps for sigreturn.
@@ -88,8 +96,19 @@ static bool ignores(const process_t *proc, int sig)
 }
 
 /**
+ * send a signal to a process: one of its threads takes it (the leader if
+ * it does not block it, else one that does not, else any, where it stays
+ * pending). not for SIGCONT. signal_lock held.
+ */
+static void send_process_locked(process_t *proc, int sig)
+{
+    process_t *leader = proc->leader;
+    send_locked(process_pick_thread(leader->tgid, SIG_BIT(sig)), sig);
+}
+
+/**
  * tell a parent that its child stopped or continued: SIGCHLD (unless the
- * parent asked for none) and a wake in waitpid.
+ * parent asked for none) and a wake in waitpid. signal_lock held.
  * @param leader the child's leader, which holds the report.
  */
 static void notify_parent(process_t *leader)
@@ -101,14 +120,15 @@ static void notify_parent(process_t *leader)
     }
     if (!(parent->handlers->actions[SIGCHLD].flags & SA_NOCLDSTOP))
     {
-        signal_send_process(parent, SIGCHLD);
+        send_process_locked(parent, SIGCHLD);
     }
+    atomic_inc(&parent->child_events);
     wait_queue_wake_all(&parent->child_exit);
 }
 
 /**
  * the process of a thread continues: report it once (on the leader), if
- * it was stopped. interrupts masked.
+ * it was stopped. signal_lock held.
  */
 static void report_continued(process_t *leader)
 {
@@ -122,7 +142,7 @@ static void report_continued(process_t *leader)
 }
 
 /**
- * make a stopped thread run again. interrupts masked.
+ * make a stopped thread run again. signal_lock held.
  */
 static void continue_process(process_t *proc, bool report)
 {
@@ -134,20 +154,21 @@ static void continue_process(process_t *proc, bool report)
     }
 }
 
-void signal_send(process_t *proc, int sig)
+/**
+ * signal_send() with signal_lock held.
+ */
+static void send_locked(process_t *proc, int sig)
 {
     if (!proc || !valid_signal(sig))
     {
         return;
     }
 
-    uint32_t flags = arch_irq_save();
     signal_state_t *state = &proc->signals;
 
     // a new process has no handlers until process_create has made them
     if (proc->state == PROC_STATE_UNUSED || proc->state == PROC_STATE_ZOMBIE || !proc->handlers)
     {
-        arch_irq_restore(flags);
         return;
     }
 
@@ -181,19 +202,26 @@ void signal_send(process_t *proc, int sig)
 
     if (!dropped)
     {
+        // set before wait_queue_interrupt takes sched_lock: a sleep that
+        // starts later sees it (wait_queue_sleep_locked)
         state->pending |= SIG_BIT(sig);
         if (signal_pending(proc))
         {
             wait_queue_interrupt(proc);
         }
     }
+}
 
-    arch_irq_restore(flags);
+void signal_send(process_t *proc, int sig)
+{
+    uint32_t flags = spin_lock_irqsave(&signal_lock);
+    send_locked(proc, sig);
+    spin_unlock_irqrestore(&signal_lock, flags);
 }
 
 void signal_force(process_t *proc, int sig)
 {
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&signal_lock);
     signal_state_t *state = &proc->signals;
 
     // a fault that cannot be handled ends the process
@@ -204,7 +232,7 @@ void signal_force(process_t *proc, int sig)
     }
     state->pending |= SIG_BIT(sig);
 
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&signal_lock, flags);
 }
 
 bool signal_pending(const process_t *proc)
@@ -223,7 +251,7 @@ bool signal_pending(const process_t *proc)
  */
 static int take_signal(process_t *proc)
 {
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&signal_lock);
     uint32_t blocked = proc->signals.blocked & ~SIG_UNBLOCKABLE;
     uint32_t ready = proc->signals.pending & ~blocked;
 
@@ -234,7 +262,7 @@ static int take_signal(process_t *proc)
         proc->signals.pending &= ~SIG_BIT(sig);
     }
 
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&signal_lock, flags);
     return sig;
 }
 
@@ -243,27 +271,39 @@ static int take_signal(process_t *proc)
  */
 static void stop_current(process_t *proc, int sig)
 {
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&signal_lock);
     proc->state = PROC_STATE_STOPPED;
     proc->stop_signal = (uint8_t)sig;
-    scheduler_remove(proc);
 
     // the first thread to stop reports it for the process and stops the
     // others; they stop without a report
     process_t *leader = proc->leader;
+    bool stop_others = false;
     if (!leader->group_stopped)
     {
         leader->group_stopped = true;
         leader->stop_signal = (uint8_t)sig;
         leader->wait_report = WAIT_REPORT_STOPPED;
         notify_parent(leader);
-        if (leader->threads > 1)
-        {
-            process_signal_threads(proc->tgid, proc, SIGSTOP);
-        }
+        stop_others = leader->threads > 1;
     }
-    scheduler_yield(); // returns once something continues it
-    arch_irq_restore(flags);
+    spin_unlock(&signal_lock);
+
+    // signal_send takes signal_lock for each thread
+    if (stop_others)
+    {
+        process_signal_threads(proc->tgid, proc, SIGSTOP);
+    }
+
+    // a SIGCONT since the state was set has made the process ready again:
+    // then it does not sleep
+    spin_lock(&sched_lock);
+    if (proc->state == PROC_STATE_STOPPED)
+    {
+        scheduler_remove_locked(proc);
+        schedule_locked(); // returns once something continues it
+    }
+    scheduler_finish(flags);
 }
 
 /**
@@ -323,11 +363,11 @@ static bool enter_handler(process_t *proc, struct registers *regs, int sig)
 
     // after sigsuspend, the handler's return restores the mask from before
     // the call, not the temporary one
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&signal_lock);
     frame.context.blocked =
         proc->signals.restore_blocked ? proc->signals.saved_blocked : proc->signals.blocked;
     proc->signals.restore_blocked = false;
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&signal_lock, flags);
 
 #ifdef __x86_64__
     // do not write over the red zone (128 bytes below RSP that leaf
@@ -349,7 +389,7 @@ static bool enter_handler(process_t *proc, struct registers *regs, int sig)
     regs->rdi = (uint64_t)sig;
 #endif
 
-    flags = arch_irq_save();
+    flags = spin_lock_irqsave(&signal_lock);
     uint32_t block = action->mask;
     if (!(action->flags & SA_NODEFER))
     {
@@ -360,7 +400,7 @@ static bool enter_handler(process_t *proc, struct registers *regs, int sig)
     {
         action->handler = SIG_DFL;
     }
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&signal_lock, flags);
     return true;
 }
 
@@ -375,7 +415,10 @@ void signal_deliver(struct registers *regs)
     // another thread ended the process (exit_group or a fatal signal), or
     // runs a new program (execve)
     process_t *leader = proc->leader;
-    if (leader->group_exiting || (leader->exec_thread && leader->exec_thread != proc))
+    uint32_t state_flags = spin_lock_irqsave(&signal_lock);
+    bool ending = leader->group_exiting || (leader->exec_thread && leader->exec_thread != proc);
+    spin_unlock_irqrestore(&signal_lock, state_flags);
+    if (ending)
     {
         arch_enable_interrupts();
         usermode_end_thread();
@@ -446,13 +489,13 @@ void signal_deliver(struct registers *regs)
     }
 
     // a sigsuspend whose signal needed no handler: its mask goes back now
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&signal_lock);
     if (proc->signals.restore_blocked)
     {
         proc->signals.blocked = proc->signals.saved_blocked;
         proc->signals.restore_blocked = false;
     }
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&signal_lock, flags);
 }
 
 void signal_fork(process_t *child, const process_t *parent)
@@ -476,9 +519,7 @@ signal_handlers_t *signal_handlers_create(void)
 
 signal_handlers_t *signal_handlers_get(signal_handlers_t *handlers)
 {
-    uint32_t flags = arch_irq_save();
-    handlers->users++;
-    arch_irq_restore(flags);
+    atomic_inc(&handlers->users);
     return handlers;
 }
 
@@ -488,10 +529,7 @@ void signal_handlers_put(signal_handlers_t *handlers)
     {
         return;
     }
-    uint32_t flags = arch_irq_save();
-    bool last = --handlers->users == 0;
-    arch_irq_restore(flags);
-    if (last)
+    if (atomic_dec_and_test(&handlers->users))
     {
         kfree(handlers);
     }
@@ -525,10 +563,13 @@ typedef struct
 static void collect_alarm(process_t *proc, void *ctx)
 {
     // the alarm is the process's: only a leader has one
+    // sys_alarm can change the alarm on another core: clear it only if it
+    // is still the one that is due
     due_alarms_t *due = ctx;
-    if (proc->alarm_deadline != 0 && proc->alarm_deadline <= due->now)
+    uint64_t deadline = atomic_read64(&proc->alarm_deadline);
+    if (deadline != 0 && deadline <= due->now &&
+        atomic_cmpxchg64(&proc->alarm_deadline, deadline, 0))
     {
-        proc->alarm_deadline = 0;
         due->pids[due->count++] = proc->pid;
     }
 }
@@ -569,16 +610,16 @@ void signal_send_process(process_t *proc, int sig)
     // SIGCONT continues every thread, and is reported once
     if (sig == SIGCONT)
     {
-        uint32_t flags = arch_irq_save();
+        uint32_t flags = spin_lock_irqsave(&signal_lock);
         report_continued(leader);
-        arch_irq_restore(flags);
+        spin_unlock_irqrestore(&signal_lock, flags);
         process_signal_threads(leader->tgid, NULL, SIGCONT);
         return;
     }
 
-    // one thread takes it: the leader if it does not block it, else one
-    // that does not, else any (it stays pending there)
-    signal_send(process_pick_thread(leader->tgid, SIG_BIT(sig)), sig);
+    uint32_t flags = spin_lock_irqsave(&signal_lock);
+    send_process_locked(proc, sig);
+    spin_unlock_irqrestore(&signal_lock, flags);
 }
 
 /*
@@ -689,12 +730,12 @@ syscall_ret_t sys_sigaction(struct registers *regs)
     if (user_new)
     {
         new_action.mask &= ~SIG_UNBLOCKABLE;
-        uint32_t flags = arch_irq_save();
+        uint32_t flags = spin_lock_irqsave(&signal_lock);
         proc->handlers->actions[sig] = new_action;
         // a pending signal that is now ignored is dropped
         if (ignores(proc, sig))
             proc->signals.pending &= ~SIG_BIT(sig);
-        arch_irq_restore(flags);
+        spin_unlock_irqrestore(&signal_lock, flags);
     }
     return 0;
 }
@@ -736,7 +777,10 @@ syscall_ret_t sys_sigprocmask(struct registers *regs)
         default:
             return -EINVAL;
         }
+        // a sender reads the mask to pick a thread
+        uint32_t flags = spin_lock_irqsave(&signal_lock);
         proc->signals.blocked = blocked & ~SIG_UNBLOCKABLE;
+        spin_unlock_irqrestore(&signal_lock, flags);
     }
     return 0;
 }
@@ -765,15 +809,15 @@ syscall_ret_t sys_sigsuspend(struct registers *regs)
         return -EFAULT;
 
     process_t *proc = process_current();
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&signal_lock);
     proc->signals.saved_blocked = proc->signals.blocked;
     proc->signals.restore_blocked = true;
     proc->signals.blocked = mask & ~SIG_UNBLOCKABLE;
     while (!signal_pending(proc))
     {
-        wait_queue_block_interruptible(&sigsuspend_queue);
+        wait_queue_block_locked_interruptible(&sigsuspend_queue, &signal_lock);
     }
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&signal_lock, flags);
     return -EINTR;
 }
 
@@ -834,9 +878,9 @@ syscall_ret_t sys_sigreturn(struct registers *regs)
         (REG_FLAGS(regs) & ~(uintptr_t)USER_EFLAGS_MASK) | (REG_FLAGS(&saved) & USER_EFLAGS_MASK);
     *regs = saved;
 
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&signal_lock);
     proc->signals.blocked = context.blocked & ~SIG_UNBLOCKABLE;
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&signal_lock, flags);
 
     // the dispatcher stores the result in REG_RESULT: give back the saved one
     return (syscall_ret_t)REG_RESULT(&saved);
@@ -853,10 +897,8 @@ syscall_ret_t sys_alarm(struct registers *regs)
     uint64_t now = timer_now();
 
     process_t *leader = proc->leader; // the alarm is the process's
-    uint32_t flags = arch_irq_save();
-    uint64_t old = leader->alarm_deadline;
-    leader->alarm_deadline = seconds ? now + (uint64_t)seconds * TIMER_HZ : 0;
-    arch_irq_restore(flags);
+    uint64_t old =
+        atomic_xchg64(&leader->alarm_deadline, seconds ? now + (uint64_t)seconds * TIMER_HZ : 0);
 
     if (old == 0 || old <= now)
         return 0;
@@ -865,7 +907,18 @@ syscall_ret_t sys_alarm(struct registers *regs)
     return (syscall_ret_t)((ticks + TIMER_HZ - 1) / TIMER_HZ);
 }
 
+uint32_t signal_state_lock(void)
+{
+    return spin_lock_irqsave(&signal_lock);
+}
+
+void signal_state_unlock(uint32_t flags)
+{
+    spin_unlock_irqrestore(&signal_lock, flags);
+}
+
 void signal_init(void)
 {
+    spinlock_init(&signal_lock);
     wait_queue_init(&sigsuspend_queue);
 }

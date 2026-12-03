@@ -416,55 +416,60 @@ syscall_ret_t sys_waitpid(struct registers *regs)
         return -EINVAL;
     }
 
-    // masked from the search until blocked: a child that exits in between
-    // would wake an empty queue, and this process would sleep forever
-    uint32_t flags = arch_irq_save();
+    // the counter is read before each search: a child that exits after
+    // the search changes it, so the sleep does not start
+    process_t *leader = parent->leader;
     process_t *child;
+    int32_t status;
     for (;;)
     {
+        uint32_t seen = __atomic_load_n(&leader->child_events, __ATOMIC_SEQ_CST);
         bool has_child;
+        uint32_t flags = signal_state_lock();
         child = process_find_waitable_child(parent, pid, options, &has_child);
         if (child)
         {
+            // a stop or a continue is reported once; an exit reaps the child
+            if (child->state == PROC_STATE_ZOMBIE)
+            {
+                status = child->exit_status;
+                // the child's CPU time, and its children's, counts as the
+                // parent's
+                leader->cutime += child->utime + child->cutime;
+                leader->cstime += child->stime + child->cstime;
+            }
+            else
+            {
+                status = child->wait_report == WAIT_REPORT_STOPPED
+                             ? WAIT_STATUS_STOPPED(child->stop_signal)
+                             : WAIT_STATUS_CONTINUED;
+                child->wait_report = WAIT_REPORT_NONE;
+            }
+            signal_state_unlock(flags);
             break;
         }
+        signal_state_unlock(flags);
+
         if (!has_child)
         {
-            arch_irq_restore(flags);
             return -ECHILD;
         }
         if (options & WNOHANG)
         {
-            arch_irq_restore(flags);
             return 0;
         }
         if (signal_pending(parent))
         {
-            arch_irq_restore(flags);
             return -ERESTARTSYS;
         }
         // the children's exits wake the group's leader's queue
-        wait_queue_block_interruptible(&parent->leader->child_exit);
+        wait_queue_wait_word(&leader->child_exit, &leader->child_events, seen);
     }
 
-    // a stop or a continue is reported once; an exit reaps the child
-    int32_t status;
     uint32_t child_pid = child->pid;
-    if (child->state == PROC_STATE_ZOMBIE)
+    if (child->reaped)
     {
-        status = child->exit_status;
-        // the child's CPU time, and its children's, counts as the parent's
-        parent->leader->cutime += child->utime + child->cutime;
-        parent->leader->cstime += child->stime + child->cstime;
-        arch_irq_restore(flags);
         process_destroy(child);
-    }
-    else
-    {
-        status = child->wait_report == WAIT_REPORT_STOPPED ? WAIT_STATUS_STOPPED(child->stop_signal)
-                                                           : WAIT_STATUS_CONTINUED;
-        child->wait_report = WAIT_REPORT_NONE;
-        arch_irq_restore(flags);
     }
 
     if (user_status && kerr_failed(copy_to_user(user_status, &status, sizeof(status))))
@@ -552,6 +557,7 @@ static syscall_ret_t sbrk_locked(struct registers *regs)
         vma_t *heap = vma_find_kind(&proc->space->vmas, VMA_HEAP);
         if (heap && heap->end == page)
         {
+        kerr_t err = KERR_OK;
             heap->end = end;
         }
         else if (kerr_failed(vma_insert(&proc->space->vmas, page, end, PROT_READ | PROT_WRITE,

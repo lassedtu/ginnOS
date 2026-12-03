@@ -10,6 +10,7 @@
 #include "kernel/memory/heap.h"
 #include "kernel/assert.h"
 #include "kernel/cpu/cpu.h"
+#include "kernel/sync/atomic.h"
 #include "common/memory.h"
 #include "common/string.h"
 
@@ -192,9 +193,7 @@ process_t *process_clone_thread(const struct registers *regs, uintptr_t stack)
     // the thread returns from the same syscall with 0, on its own stack
     arch_setup_fork_stack(thread, regs, stack);
 
-    uint32_t flags = arch_irq_save();
-    thread->leader->threads++;
-    arch_irq_restore(flags);
+    atomic_inc(&thread->leader->threads);
     return thread;
 }
 
@@ -218,11 +217,11 @@ process_t *process_fork(const struct registers *regs)
     // copied: its syscalls wait for the lock, and its page faults for the
     // interrupts
     mutex_lock(&parent->space->lock);
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&parent->space->vmas.lock);
     bool copied = arch_copy_user_space(child->space->page_directory, parent->space->page_directory);
     child->space->vmas = parent->space->vmas;
     child->space->brk = parent->space->brk;
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&parent->space->vmas.lock, flags);
     mutex_unlock(&parent->space->lock);
     if (!copied)
     {
@@ -308,9 +307,7 @@ void process_release_resources(process_t *proc)
 
 fs_context_t *fs_context_get(fs_context_t *fs)
 {
-    uint32_t flags = arch_irq_save();
-    fs->users++;
-    arch_irq_restore(flags);
+    atomic_inc(&fs->users);
     return fs;
 }
 
@@ -320,10 +317,7 @@ void fs_context_put(fs_context_t *fs)
     {
         return;
     }
-    uint32_t flags = arch_irq_save();
-    bool last = --fs->users == 0;
-    arch_irq_restore(flags);
-    if (last)
+    if (atomic_dec_and_test(&fs->users))
     {
         kfree(fs);
     }
@@ -461,13 +455,19 @@ process_t *process_find_waitable_child(process_t *parent, int32_t pid, uint32_t 
         }
         // a child is a group: its leader stands for it
         if (child->state == PROC_STATE_UNUSED || child->parent_pid != parent->tgid ||
-            child->pid != child->tgid || (pid != -1 && child->pid != (uint32_t)pid))
+            child->pid != child->tgid || child->reaped ||
+            (pid != -1 && child->pid != (uint32_t)pid))
         {
             continue;
         }
         *has_child = true;
-        if ((child->state == PROC_STATE_ZOMBIE && child->threads == 0) ||
-            ((options & WUNTRACED) && child->wait_report == WAIT_REPORT_STOPPED) ||
+        if (child->state == PROC_STATE_ZOMBIE && child->threads == 0)
+        {
+            child->reaped = true;
+            found = child;
+            break;
+        }
+        if (((options & WUNTRACED) && child->wait_report == WAIT_REPORT_STOPPED) ||
             ((options & WCONTINUED) && child->wait_report == WAIT_REPORT_CONTINUED))
         {
             found = child;

@@ -56,7 +56,7 @@ typedef enum
  */
 typedef struct fs_context
 {
-    uint32_t users;      // the processes (threads) that use it
+    volatile uint32_t users; // the processes (threads) that use it (atomic)
     uint32_t umask;      // permission bits taken off new files
     char cwd[PATH_MAX];  // current working directory (the real path)
     char root[PATH_MAX]; // the root directory (chroot): a path starts here
@@ -72,7 +72,7 @@ typedef struct process
                             // (the leader). getpid gives it.
     struct process *leader; // the leader (itself for it); its slot stays
                             // until every thread of the group has ended
-    uint32_t threads;       // in the leader: the threads not ended yet
+    volatile uint32_t threads; // in the leader: the threads not ended yet (atomic)
     bool group_exiting;     // in the leader: every thread is to end
     bool group_stopped;     // in the leader: the process is stopped
     struct process *exec_thread; // in the leader: the thread in execve,
@@ -97,6 +97,8 @@ typedef struct process
     uintptr_t kernel_esp;   // saved kernel ESP (for context switch)
     uintptr_t entry;        // ELF entry point (used by trampoline on first schedule)
     wait_queue_t child_exit; // where this process waits for a child to exit
+    volatile uint32_t child_events; // changes before each wake of child_exit
+    bool reaped;            // a waitpid took this zombie and destroys it
     char **argv;            // kernel-heap copy of argv (freed at exit)
 
     // intrusive doubly-linked list for the scheduler ready queue.
@@ -283,7 +285,9 @@ void process_reap_orphans(void);
 /**
  * find a child of a process that has something for waitpid: it exited
  * (a zombie), or, with WUNTRACED / WCONTINUED in options, it stopped or
- * continued and that was not reported yet.
+ * continued and that was not reported yet. a zombie that it returns is
+ * marked reaped, so no other waitpid takes it. call it with the signal
+ * state lock held (signal_state_lock), which guards the reports.
  * @param parent the parent.
  * @param pid a child's pid, or -1 for any child.
  * @param options waitpid options (wait_status.h).
