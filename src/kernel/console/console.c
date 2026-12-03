@@ -54,11 +54,7 @@ static mutex_t write_mutex;
 // set by console_panic_mode(): the CPU is halting, so locking is skipped
 static volatile bool panic_mode;
 
-/**
- * take console_lock, unless a panic is printing.
- * @return the interrupt state for console_unlock().
- */
-static uint32_t console_lock_acquire(void)
+uint32_t console_lock_acquire(void)
 {
     if (panic_mode)
     {
@@ -67,11 +63,7 @@ static uint32_t console_lock_acquire(void)
     return spin_lock_irqsave(&console_lock);
 }
 
-/**
- * release console_lock taken by console_lock_acquire().
- * @param flags the value console_lock_acquire() returned.
- */
-static void console_lock_release(uint32_t flags)
+void console_lock_release(uint32_t flags)
 {
     if (panic_mode)
     {

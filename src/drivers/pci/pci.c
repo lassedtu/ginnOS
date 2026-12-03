@@ -8,6 +8,7 @@
  */
 
 #include "pci.h"
+#include "kernel/sync/spinlock.h"
 
 #include "arch/arch.h"
 #include "arch/x86/cpu/io.h"
@@ -43,22 +44,26 @@ static uint32_t config_address(uint8_t bus, uint8_t device, uint8_t function, ui
            ((uint32_t)(function & 0x7) << 8) | (offset & 0xFCu);
 }
 
+// the address and data ports are one pair for all cores: an access is two
+// port operations that must not mix with another's (pci_config_lock in Linux)
+static spinlock_t config_lock;
+
 static uint32_t raw_read32(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset)
 {
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&config_lock);
     io_outl(CONFIG_ADDRESS, config_address(bus, device, function, offset));
     uint32_t value = io_inl(CONFIG_DATA);
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&config_lock, flags);
     return value;
 }
 
 static void raw_write32(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset,
                         uint32_t value)
 {
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&config_lock);
     io_outl(CONFIG_ADDRESS, config_address(bus, device, function, offset));
     io_outl(CONFIG_DATA, value);
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&config_lock, flags);
 }
 
 uint32_t pci_read32(const pci_device_t *dev, uint8_t offset)

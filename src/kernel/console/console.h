@@ -50,3 +50,17 @@ void console_panic_mode(void);
  * @param cols receives the number of columns.
  */
 void console_size(uint32_t *rows, uint32_t *cols);
+
+/**
+ * take the console lock, unless a panic is printing. the console is the
+ * kernel's drawer on the framebuffer, so a change of the screen mode holds
+ * it too (as Linux changes the mode with console_lock held).
+ * @return the interrupt state for console_lock_release().
+ */
+uint32_t console_lock_acquire(void);
+
+/**
+ * release the console lock that console_lock_acquire() took.
+ * @param flags the value console_lock_acquire() returned.
+ */
+void console_lock_release(uint32_t flags);

@@ -1,4 +1,5 @@
 #include "rtc.h"
+#include "kernel/sync/spinlock.h"
 
 #include "arch/arch.h"
 #include "arch/x86/cpu/io.h"
@@ -47,6 +48,10 @@ typedef struct
     uint8_t year;
     uint8_t century;
 } cmos_time_t;
+
+// the CMOS index and data ports are one pair for all cores (rtc_lock in
+// Linux)
+static spinlock_t rtc_lock;
 
 static uint8_t cmos_read(uint8_t reg)
 {
@@ -112,7 +117,7 @@ bool rtc_read_unix_time(uint32_t *seconds_out)
     cmos_time_t now;
     cmos_time_t again;
 
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&rtc_lock);
     read_registers(&now);
     for (int tries = 0; tries < 5; tries++)
     {
@@ -124,7 +129,7 @@ bool rtc_read_unix_time(uint32_t *seconds_out)
         now = again;
     }
     uint8_t status_b = cmos_read(REG_STATUS_B);
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&rtc_lock, flags);
 
     bool pm = (now.hours & HOURS_PM) != 0;
     now.hours &= (uint8_t)~HOURS_PM;

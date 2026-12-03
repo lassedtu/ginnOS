@@ -1,4 +1,5 @@
 #include "fb.h"
+#include "kernel/console/console.h"
 #include "kernel/errno.h"
 #include "kernel/usermode/uaccess.h"
 
@@ -650,10 +651,8 @@ static bool graphics_taken(void)
     {
         return false;
     }
-    uint32_t flags = arch_irq_save();
     process_t *owner = process_get(graphics_owner);
     bool alive = owner && owner->state != PROC_STATE_ZOMBIE;
-    arch_irq_restore(flags);
     if (!alive)
     {
         cursor_off();
@@ -722,8 +721,9 @@ bool fb_set_mode(uint32_t width, uint32_t height)
         }
     }
 
-    uint32_t flags = arch_irq_save();
-    kfree(back_buffer);
+    // the console draws into the back buffer: it waits while it changes
+    uint32_t flags = console_lock_acquire();
+    uint8_t *old = back_buffer;
     back_buffer = next;
     fb.phys = s.phys;
     fb.addr = s.addr;
@@ -739,7 +739,8 @@ bool fb_set_mode(uint32_t width, uint32_t height)
     draw_target = back_buffer ? back_buffer : fb.addr;
     dirty_top = 0;
     dirty_bottom = fb.height;
-    arch_irq_restore(flags);
+    console_lock_release(flags);
+    kfree(old);
 
     fb_flush();
     display_event(FB_EVENT_MODE, fb.width, fb.height);
