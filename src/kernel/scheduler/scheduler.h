@@ -13,20 +13,30 @@
 void scheduler_init(void);
 
 /**
- * add a process to the ready queue.
+ * make the code that runs the call the idle task of its core, and run
+ * processes on the core from now on. call it once on each core other
+ * than the boot core, with interrupts off, after scheduler_init().
+ * @return false if there is no memory for the idle task. on success it
+ *         does not return.
+ */
+bool scheduler_run_core(void);
+
+/**
+ * add a process to a run queue: the queue of the core it last ran on, or
+ * of an idle core (scheduler.c). an idle core gets a reschedule IPI.
  * @param proc the process to enqueue.
  */
 void scheduler_ready(process_t *proc);
 
 /**
- * remove a process from the ready queue.
+ * remove a process from its run queue.
  * used when a process exits or blocks.
  * @param proc the process to remove.
  */
 void scheduler_remove(process_t *proc);
 
 /**
- * the lock of the ready queue, the state of each process and the list of
+ * the lock of the run queues, the state of each process and the list of
  * each wait queue. the innermost lock: take no other lock while it is
  * held. take it with spin_lock_irqsave() and release it with
  * scheduler_unlock().

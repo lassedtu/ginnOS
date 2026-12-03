@@ -100,6 +100,7 @@ typedef struct process
     volatile uint32_t child_events; // changes before each wake of child_exit
     bool reaped;            // a waitpid or the orphan reap took this zombie and destroys it
     volatile bool on_cpu;   // a core runs it, or has not ended the switch away from it
+    uint32_t cpu;           // the core it runs on, or whose run queue it is on, or last ran on
     char **argv;            // kernel-heap copy of argv (freed at exit)
 
     // intrusive doubly-linked list for the scheduler ready queue.

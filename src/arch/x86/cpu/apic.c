@@ -22,6 +22,8 @@
 #include "irq.h"
 #include "kernel/acpi/acpi.h"
 #include "kernel/memory/tlb.h"
+#include "kernel/process/process.h"
+#include "kernel/scheduler/scheduler.h"
 #include "kernel/klog/klog.h"
 #include "kernel/memory/mmio.h"
 
@@ -157,13 +159,16 @@ static void spurious_handler(struct registers *regs)
 
 /**
  * the timer of a core other than the boot core. it does not count the
- * system time: the timer of the boot core does that on IRQ 0. for now it
- * only wakes the core from its idle loop.
+ * system time: the timer of the boot core does that on IRQ 0. it counts
+ * the time of the process and ends its time slice.
  */
 static void local_timer_handler(struct registers *regs)
 {
-    (void)regs;
+    // the EOI first: the tick can switch to another process, which runs
+    // until it is switched back
     apic_eoi();
+    process_account_tick(regs_from_user(regs));
+    scheduler_tick();
 }
 
 /**
@@ -450,7 +455,7 @@ void apic_set_irq_level(uint32_t irq)
     ioapic_write(ioapic, reg, ioapic_read(ioapic, reg) | REDIR_LEVEL);
 }
 
-void apic_init_ap(void)
+bool apic_init_ap(void)
 {
     uint64_t base = read_msr(MSR_APIC_BASE);
     if (!(base & APIC_BASE_ENABLE))
@@ -471,6 +476,7 @@ void apic_init_ap(void)
         lapic_write(LAPIC_LVT_TIMER, LVT_TIMER_PERIODIC | LOCAL_TIMER_VECTOR);
         lapic_write(LAPIC_TIMER_INIT, timer_initial_count);
     }
+    return timer_initial_count != 0;
 }
 
 /**

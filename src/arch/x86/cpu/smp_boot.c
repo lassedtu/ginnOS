@@ -242,7 +242,7 @@ void smp_ap_entry(cpu_t *cpu)
     arch_fpu_init_core();
     syscall_init_core();
     double_fault_init_core(cpu->index, double_fault_stacks[cpu->index] + KERNEL_STACK_SIZE);
-    apic_init_ap();
+    bool has_timer = apic_init_ap();
 
-    cpu_ap_main(cpu);
+    cpu_ap_main(cpu, has_timer);
 }

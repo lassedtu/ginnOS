@@ -7,8 +7,8 @@
  *        cpu_current() is one load. the state that belongs to "the core
  *        that runs this code", not to a process, is here.
  *
- * the boot core starts the other cores (smp.c). they wait in their idle
- * loop and do not run processes yet.
+ * the boot core starts the other cores (smp.c). each core runs processes
+ * from its own run queue (scheduler.c).
  */
 
 #include "arch/arch_cpu.h"
@@ -29,6 +29,10 @@ typedef struct cpu
     uint32_t index;           // 0 for the boot core
     struct process *current;  // the process that runs on this core
     struct process *switch_prev; // the process this core switches away from, until the switch ends
+    struct process *idle;     // the idle task, or NULL if the core runs no processes
+    struct process *run_head; // the run queue of the core (sched_lock)
+    struct process *run_tail;
+    uint32_t run_count;
     uint32_t ticks_remaining; // timer ticks before the scheduler switches
     uint32_t apic_id;         // the local APIC id of the core
     uintptr_t idle_stack;     // the bottom of the stack the core starts on (0: boot core)
@@ -76,7 +80,11 @@ void smp_init(void);
 /**
  * the rest of the start of a core other than the boot core, after the
  * arch code has set up its registers, tables and local APIC. it marks the
- * core online and waits in an idle loop with interrupts on.
+ * core online and becomes the idle task of the core, which runs processes
+ * from the run queue of the core.
  * @param cpu the cpu_t of the core that runs the call.
+ * @param has_timer true if the core has a timer. without one the
+ *        scheduler cannot end a time slice on the core, so the core only
+ *        halts and runs no processes.
  */
-void cpu_ap_main(cpu_t *cpu) __attribute__((noreturn));
+void cpu_ap_main(cpu_t *cpu, bool has_timer) __attribute__((noreturn));

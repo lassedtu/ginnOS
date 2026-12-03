@@ -17,6 +17,7 @@
 #include "kernel/klog/klog.h"
 #include "kernel/memory/pmm.h"
 #include "kernel/process/process.h"
+#include "kernel/scheduler/scheduler.h"
 
 /**
  * the most cores to run, from the command line ("nosmp", "maxcpus=N").
@@ -91,13 +92,20 @@ void smp_init(void)
     KLOG_INFO("smp: %u of %u cores started", cpu_count, acpi->cpu_count);
 }
 
-void cpu_ap_main(cpu_t *cpu)
+void cpu_ap_main(cpu_t *cpu, bool has_timer)
 {
     __atomic_store_n(&cpu->online, true, __ATOMIC_RELEASE);
 
-    arch_enable_interrupts();
+    if (!has_timer)
+    {
+        KLOG_WARN("smp: core %u has no timer and runs no processes", cpu->index);
+    }
+    else if (!scheduler_run_core())
+    {
+        KLOG_WARN("smp: no memory for the idle task of core %u", cpu->index);
+    }
     for (;;)
     {
-        arch_halt();
+        arch_safe_halt();
     }
 }

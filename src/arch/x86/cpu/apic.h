@@ -62,8 +62,9 @@ void apic_set_irq_level(uint32_t irq);
  * mask LINT0, LINT1 and the error interrupt, and start its timer on
  * LOCAL_TIMER_VECTOR at the rate the boot core measured (if the boot core
  * uses its timer). call it on that core, after apic_init on the boot core.
+ * @return true if the timer of the core runs.
  */
-void apic_init_ap(void);
+bool apic_init_ap(void);
 
 /**
  * send INIT to a core: it stops and waits for a startup IPI.
