@@ -19,6 +19,9 @@
 /** the vector of the IPI that asks a core to flush its TLB (Linux's CALL_FUNCTION_VECTOR) */
 #define TLB_FLUSH_VECTOR 0xFC
 
+/** the vector of the IPI that wakes a core to run a process or act on a signal (as in Linux) */
+#define RESCHEDULE_VECTOR 0xFD
+
 /**
  * change from the 8259 PICs to the APICs. call with interrupts off, after
  * acpi_init (it needs the MADT) and mmio_init.

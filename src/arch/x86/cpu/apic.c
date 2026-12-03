@@ -177,6 +177,17 @@ static void tlb_flush_handler(struct registers *regs)
 }
 
 /**
+ * another core wakes this core. the handler does only the EOI: the idle
+ * loop then finds the process in its queue, and the return to user mode
+ * acts on a pending signal (isr.c).
+ */
+static void reschedule_handler(struct registers *regs)
+{
+    (void)regs;
+    apic_eoi();
+}
+
+/**
  * turn the local APIC on (the bootloader can leave it off) and map it.
  */
 static bool lapic_enable(uint32_t address)
@@ -373,6 +384,7 @@ bool apic_init(uint32_t timer_hz)
 
     timer_on_lapic = start_timer(timer_hz);
     isr_register_handler(TLB_FLUSH_VECTOR, tlb_flush_handler);
+    isr_register_handler(RESCHEDULE_VECTOR, reschedule_handler);
     if (timer_on_lapic)
     {
         isr_register_handler(LOCAL_TIMER_VECTOR, local_timer_handler);

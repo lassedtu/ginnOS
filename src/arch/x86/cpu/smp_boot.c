@@ -217,6 +217,9 @@ void arch_cpu_send_ipi(const cpu_t *cpu, arch_ipi_t ipi)
     case ARCH_IPI_TLB_FLUSH:
         apic_send_ipi((uint8_t)cpu->apic_id, TLB_FLUSH_VECTOR);
         break;
+    case ARCH_IPI_RESCHEDULE:
+        apic_send_ipi((uint8_t)cpu->apic_id, RESCHEDULE_VECTOR);
+        break;
     }
 }
 
