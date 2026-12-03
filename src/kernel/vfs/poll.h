@@ -31,8 +31,17 @@ void poll_init(void);
 void poll_notify(void);
 
 /**
- * sleep until poll_notify or the deadline tick. interrupts must be masked
- * from the readiness check to here.
- * @param deadline the tick to wake at, or TIMER_NEVER.
+ * read the notify counter. call it before the readiness check, and give
+ * the value to poll_wait: a notify between the check and the sleep then
+ * stops the sleep.
+ * @return the counter.
  */
-void poll_wait(uint64_t deadline);
+uint32_t poll_snapshot(void);
+
+/**
+ * sleep until poll_notify, a signal or the deadline tick, unless a notify
+ * came after poll_snapshot returned seen.
+ * @param deadline the tick to wake at, or TIMER_NEVER.
+ * @param seen the value from poll_snapshot.
+ */
+void poll_wait(uint64_t deadline, uint32_t seen);

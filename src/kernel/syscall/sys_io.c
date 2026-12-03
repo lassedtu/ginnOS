@@ -520,23 +520,21 @@ syscall_ret_t sys_poll(struct registers *regs)
     if (timeout >= 0)
         deadline = timer_now() + timer_ms_to_ticks((uint32_t)timeout);
 
-    // masked from each scan until asleep, so a notify in between is not lost
-    uint32_t flags = arch_irq_save();
     int32_t ready;
     for (;;)
     {
+        // read before the scan: a notify after it stops the sleep
+        uint32_t seen = poll_snapshot();
         ready = poll_scan(fds, count);
         if (ready > 0 || timeout == 0 || timer_now() >= deadline)
             break;
         if (signal_pending(process_current()))
         {
             // poll is never restarted: its timeout would start over
-            arch_irq_restore(flags);
             return -EINTR;
         }
-        poll_wait(deadline);
+        poll_wait(deadline, seen);
     }
-    arch_irq_restore(flags);
 
     if (kerr_failed(copy_to_user(user_fds, fds, count * sizeof(kpollfd_t))))
         return -EFAULT;

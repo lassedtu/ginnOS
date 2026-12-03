@@ -198,22 +198,22 @@ static void drain_stream(stream_t *s)
     }
 
     uint64_t deadline = timer_now() + timer_ms_to_ticks(DRAIN_TIMEOUT_MS);
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&lock);
 
     // the ring empties first; then each period still in the DMA buffers
     // must play once
     while (running && s->count > 0 && timer_now() < deadline)
     {
-        timed_queue_block(&drainers, deadline);
+        timed_queue_block_locked(&drainers, deadline, &lock);
     }
     uint32_t target = pulls + device->periods;
     while (running && s->playing && (int32_t)(target - pulls) > 0 && timer_now() < deadline)
     {
-        timed_queue_block(&drainers, deadline);
+        timed_queue_block_locked(&drainers, deadline, &lock);
     }
 
     s->draining = false;
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&lock, flags);
     unplay_stream(s);
 }
 

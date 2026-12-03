@@ -7,8 +7,10 @@
  * the others. a waiter with a timeout also wakes when the queue's
  * deadline comes (with the others on that queue, which sleep again).
  *
- * the kernel has one CPU: masked interrupts keep the check of the word
- * and the sleep together, so a wake between the two cannot be lost.
+ * each queue has a lock (a hash bucket, as in Linux). a waiter holds it
+ * from the check of the word until it is asleep; a waker changes the word
+ * first, then takes the lock, so a wake between the check and the sleep
+ * cannot be lost.
  */
 
 #include "futex.h"
@@ -27,27 +29,37 @@
 
 #define FUTEX_QUEUES 16
 
-static timed_queue_t queues[FUTEX_QUEUES];
-
-static timed_queue_t *queue_for(uintptr_t uaddr)
+typedef struct
 {
-    return &queues[(uaddr >> 2) % FUTEX_QUEUES];
+    timed_queue_t queue;
+    spinlock_t lock;
+} bucket_t;
+
+static bucket_t buckets[FUTEX_QUEUES];
+
+static bucket_t *bucket_for(uintptr_t uaddr)
+{
+    return &buckets[(uaddr >> 2) % FUTEX_QUEUES];
 }
 
 void futex_init(void)
 {
     for (int i = 0; i < FUTEX_QUEUES; i++)
     {
-        timed_queue_init(&queues[i]);
+        timed_queue_init(&buckets[i].queue);
+        spinlock_init(&buckets[i].lock);
     }
 }
 
 int futex_wake(struct user_space *space, uintptr_t uaddr, int count)
 {
-    wait_queue_t *waiters = &queue_for(uaddr)->waiters;
+    bucket_t *bucket = bucket_for(uaddr);
+    wait_queue_t *waiters = &bucket->queue.waiters;
     int woken = 0;
 
-    uint32_t flags = arch_irq_save();
+    // the list of the queue is guarded by sched_lock
+    uint32_t flags = spin_lock_irqsave(&bucket->lock);
+    spin_lock(&sched_lock);
     process_t **link = &waiters->head;
     while (*link && woken < count)
     {
@@ -61,10 +73,11 @@ int futex_wake(struct user_space *space, uintptr_t uaddr, int count)
         proc->wait_next = NULL;
         proc->waiting_on = NULL;
         proc->futex_woken = true;
-        scheduler_ready(proc);
+        scheduler_ready_locked(proc);
         woken++;
     }
-    arch_irq_restore(flags);
+    spin_unlock(&sched_lock);
+    spin_unlock_irqrestore(&bucket->lock, flags);
     return woken;
 }
 
@@ -77,10 +90,10 @@ int futex_wake(struct user_space *space, uintptr_t uaddr, int count)
 static int32_t futex_wait(uintptr_t uaddr, uint32_t expected, uint64_t deadline)
 {
     process_t *proc = process_current();
-    timed_queue_t *queue = queue_for(uaddr);
+    bucket_t *bucket = bucket_for(uaddr);
     int32_t result = 0;
 
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&bucket->lock);
     uint32_t value;
     if (kerr_failed(copy_from_user(&value, (const void *)uaddr, sizeof(value))))
     {
@@ -97,7 +110,7 @@ static int32_t futex_wait(uintptr_t uaddr, uint32_t expected, uint64_t deadline)
         proc->futex_woken = false;
         for (;;)
         {
-            timed_queue_block_interruptible(queue, deadline);
+            timed_queue_block_locked_interruptible(&bucket->queue, deadline, &bucket->lock);
             if (proc->futex_woken)
             {
                 break;
@@ -116,7 +129,7 @@ static int32_t futex_wait(uintptr_t uaddr, uint32_t expected, uint64_t deadline)
         proc->futex_space = NULL;
         proc->futex_addr = 0;
     }
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&bucket->lock, flags);
     return result;
 }
 
