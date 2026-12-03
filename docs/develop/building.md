@@ -48,6 +48,7 @@ Give an option on the `make` command line, for example
 | `PORTS` | `sbase lua sdl3 mbedtls ca-certificates curl zlib` | the ports to build; `PORTS=` builds none |
 | `RESOLUTION` | `1440x900` | the size of the QEMU window and of the wallpaper |
 | `QEMU_VGA` | `virtio` | `std` gives the plain VGA card, fixed at `RESOLUTION` |
+| `QEMU_SMP` | `4` | the number of cores of the QEMU machine |
 | `BOOT_RESOLUTION` | empty | the screen size that the first boot entry asks for; empty lets Limine select it |
 | `BOOT_TIMEOUT` | `3` | the seconds that the boot menu waits |
 | `AUDIO` | `hda` | `ac97` gives an AC'97 sound card, `0` none |
