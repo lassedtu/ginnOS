@@ -15,8 +15,10 @@ tag="packages-$arch"
 for f in index.conf index.conf.sig; do
     [ -f "$folder/$f" ] || { echo "publish: $folder/$f is missing (run make repo)" >&2; exit 1; }
 done
+# a pre-release, because GitHub shows the newest full release as "Latest"
+# when there is no other, and a package release is not a ginnOS release
 if ! gh release view "$tag" >/dev/null 2>&1; then
-    gh release create "$tag" --title "Packages for $arch" --latest=false \
+    gh release create "$tag" --title "Packages for $arch" --prerelease \
         --notes "rat packages for $arch. rat downloads them; see docs/use/packages.md."
 fi
 # the packages first and the index last, so a rat that reads the new index finds its files

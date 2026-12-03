@@ -77,7 +77,8 @@ make publish ARCH=x86_64
    `tools/rat/sign.sh`.
 3. `tools/rat/publish.sh` uploads the packages, then the signature and
    the index, with `gh release upload --clobber`. It makes the release if
-   it is not there, and deletes the `.rat` files of the release that are
+   it is not there, as a pre-release so that GitHub does not show it as
+   the latest ginnOS release, and deletes the `.rat` files of the release that are
    not in the folder.
 
 The `sequence` of the index is the time in seconds when `mkindex.py`
