@@ -244,6 +244,16 @@ void rat_entries_free(rat_entry_t *entries, int count);
  */
 bool rat_name_ok(const char *name);
 
+/**
+ * compare two versions of a package: first the versions, with the rules
+ * of Debian (digit runs as numbers, '~' before everything), then the
+ * releases.
+ * @return -1 when a is older than b, 0 when they are the same, 1 when a
+ *         is newer.
+ */
+int rat_version_compare(const char *version_a, long release_a, const char *version_b,
+                        long release_b);
+
 /** release the memory of an index (not the struct itself). */
 void rat_index_free(rat_index_t *index);
 

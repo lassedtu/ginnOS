@@ -602,5 +602,6 @@ int main(void)
     test_signatures();
     test_index();
     test_repository();
+    test_versions();
     return hosttest_done("rat");
 }
