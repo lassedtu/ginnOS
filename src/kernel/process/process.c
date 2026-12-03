@@ -9,6 +9,7 @@
 #include "kernel/sync/spinlock.h"
 #include "kernel/memory/heap.h"
 #include "kernel/assert.h"
+#include "kernel/cpu/cpu.h"
 #include "common/memory.h"
 #include "common/string.h"
 
@@ -20,9 +21,6 @@ static process_t *proc_table[PROCESS_MAX];
 
 // next PID to assign (monotonically increasing).
 static uint32_t next_pid = 1;
-
-// pointer to the currently running process.
-static process_t *current_process = NULL;
 
 // orphan zombies waiting for process_reap_orphans (changed with IRQs masked)
 static volatile uint32_t orphan_zombies;
@@ -99,7 +97,7 @@ void process_init(void)
 {
     memset(proc_table, 0, sizeof(proc_table));
     next_pid = 1;
-    current_process = NULL;
+    cpu_current()->current = NULL;
     spinlock_init(&table_lock);
 }
 
@@ -166,7 +164,7 @@ process_t *process_create(void)
 
 process_t *process_clone_thread(const struct registers *regs, uintptr_t stack)
 {
-    process_t *parent = current_process;
+    process_t *parent = cpu_current()->current;
     process_t *thread = create_task();
     if (!thread)
     {
@@ -202,7 +200,7 @@ process_t *process_clone_thread(const struct registers *regs, uintptr_t stack)
 
 process_t *process_fork(const struct registers *regs)
 {
-    process_t *parent = current_process;
+    process_t *parent = cpu_current()->current;
     if (!parent)
     {
         return NULL;
@@ -263,12 +261,12 @@ process_t *process_fork(const struct registers *regs)
 
 process_t *process_current(void)
 {
-    return current_process;
+    return cpu_current()->current;
 }
 
 void process_set_current(process_t *proc)
 {
-    current_process = proc;
+    cpu_current()->current = proc;
 }
 
 /**
@@ -436,7 +434,7 @@ void process_reap_orphans(void)
             continue;
         }
         if (proc->state == PROC_STATE_ZOMBIE && proc->parent_pid == PID_NONE &&
-            proc != current_process)
+            proc != cpu_current()->current)
         {
             // an orphan released everything else before it exited, so only
             // its stack and slot are left and nothing here can sleep
@@ -617,7 +615,7 @@ uint64_t process_idle_ticks(void)
 
 void process_account_tick(bool user)
 {
-    process_t *proc = current_process;
+    process_t *proc = cpu_current()->current;
     if (!proc || proc->pid == PID_NONE)
     {
         idle_ticks++; // the idle loop
