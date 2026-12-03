@@ -166,7 +166,7 @@ void paging_init(void)
                    "page_directory");
 
     /* the double-fault task switches CR3 to the kernel directory */
-    tss_set_double_fault_cr3((uint32_t)kernel_directory_phys);
+    tss_set_double_fault_cr3(0, (uint32_t)kernel_directory_phys);
 
     /* install dedicated page fault handler (replaces generic exception handler) */
     isr_register_handler(14, page_fault_handler);

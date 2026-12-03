@@ -4,6 +4,7 @@
 #include "arch/x86/cpu/gdt.h"
 #include "arch/x86/cpu/paging.h"
 #include "arch/x86/cpu/pat.h"
+#include "kernel/cpu/cpu.h"
 
 void arch_disable_interrupts(void)
 {
@@ -243,7 +244,7 @@ void arch_cpu_set_base(struct cpu *cpu)
                      "d"((uint32_t)(base >> 32)));
     __asm__ volatile("wrmsr" : : "c"(0xC0000102u), "a"(0u), "d"(0u));
 #else
-    gdt_set_percpu((uint32_t)(uintptr_t)cpu);
+    gdt_set_percpu(cpu->index, (uint32_t)(uintptr_t)cpu);
 #endif
 }
 

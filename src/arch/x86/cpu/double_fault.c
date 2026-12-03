@@ -81,9 +81,14 @@ static void double_fault_handler(struct registers *regs)
     kernel_panic_at("double fault", regs->rip, 0, regs->rbp);
 }
 
+void double_fault_init_core(uint32_t core, uintptr_t stack_top)
+{
+    tss_set_ist(core, 1, stack_top);
+}
+
 void double_fault_initialize(void)
 {
-    tss_set_ist(1, (uintptr_t)double_fault_stack + DOUBLE_FAULT_STACK_SIZE);
+    double_fault_init_core(0, (uintptr_t)double_fault_stack + DOUBLE_FAULT_STACK_SIZE);
     isr_register_handler(8, double_fault_handler);
     idt_set_ist(8, 1);
 }
@@ -124,16 +129,20 @@ static void double_fault_task(void)
     kernel_panic_at("double fault", eip, 0, ebp);
 }
 
-void double_fault_initialize(void)
+void double_fault_init_core(uint32_t core, uintptr_t stack_top)
 {
-    tss_install_double_fault(double_fault_task,
-                             (uintptr_t)double_fault_stack + DOUBLE_FAULT_STACK_SIZE);
+    tss_install_double_fault(core, double_fault_task, stack_top);
 
-    // until paging_init installs the kernel directory, the task runs with
-    // whatever page directory is live now
+    // on the boot core, until paging_init installs the kernel directory, the
+    // task runs with whatever page directory is live now
     uint32_t cr3;
     __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
-    tss_set_double_fault_cr3(cr3);
+    tss_set_double_fault_cr3(core, cr3);
+}
+
+void double_fault_initialize(void)
+{
+    double_fault_init_core(0, (uintptr_t)double_fault_stack + DOUBLE_FAULT_STACK_SIZE);
 
     // a task gate ignores the offset; the TSS selector names the task
     idt_set_gate(8, 0, GDT_DOUBLE_FAULT_TSS,
