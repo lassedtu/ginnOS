@@ -19,7 +19,8 @@ them.
 - [The network stack](network.md): the layers, the routes, the sockets
   and Unix sockets.
 - [The package manager](packages.md): the package file, the
-  database, and the transactions of librat.
+  database, the transactions, upgrades and settings files, and the
+  signed repository.
 - [Random numbers](random.md): the pool, the generator, and
   `getrandom`.
 - [The desktop stack](desktop.md): the display, heimdalld, its

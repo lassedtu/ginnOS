@@ -15,5 +15,6 @@ from other systems.
   others, and how to write a program for the desktop.
 - [Port a program](porting.md): the ports, how `make` builds them, and
   how to add one.
-- [Make a package](packages.md): `package.conf`, `make packages`, and
-  what a package can have.
+- [Make a package](packages.md): `package.conf`, `make packages`, what
+  a package can have, settings files and versions, and how to publish
+  the repository.

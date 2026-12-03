@@ -13,7 +13,7 @@ the desktop, the apps, the terminal and the settings.
   the shell cannot do yet.
 - [The network](networking.md): DHCP, `ping`, `host`, `fetch` and
   `curl`, names, and an address set by hand.
-- [Packages](packages.md): install, remove and check packages with
-  `rat`.
+- [Packages](packages.md): install, upgrade, remove and check packages
+  with `rat`, and the settings files of packages.
 - [The settings files](settings-files.md): where the settings are, the
   `conf` command, and each key with its values.
