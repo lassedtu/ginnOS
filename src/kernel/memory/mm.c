@@ -35,7 +35,7 @@ static uint32_t mmu_flags_for(uint32_t prot)
 }
 
 /**
- * mm_unmap, with interrupts masked by the caller.
+ * mm_unmap, with the page lock held by the caller.
  */
 static kerr_t unmap(process_t *proc, uintptr_t start, uintptr_t end)
 {
@@ -66,7 +66,7 @@ static kerr_t unmap(process_t *proc, uintptr_t start, uintptr_t end)
         }
     }
 
-    return vma_remove(&proc->space->vmas, start, end);
+    return vma_remove_locked(&proc->space->vmas, start, end);
 }
 
 kerr_t mm_unmap(process_t *proc, uintptr_t start, uintptr_t end)
@@ -78,9 +78,10 @@ kerr_t mm_unmap(process_t *proc, uintptr_t start, uintptr_t end)
 
     // a fault in another thread must not back a page between the unmap of
     // the pages and the removal of the area (mm_fault_in)
-    uint32_t flags = arch_irq_save();
+    spinlock_t *lock = &proc->space->vmas.lock;
+    uint32_t flags = spin_lock_irqsave(lock);
     kerr_t err = unmap(proc, start, end);
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(lock, flags);
     return err;
 }
 
@@ -91,9 +92,14 @@ kerr_t mm_protect(process_t *proc, uintptr_t start, uintptr_t end, uint32_t prot
         return KERR_INVAL;
     }
 
-    kerr_t err = vma_protect(&proc->space->vmas, start, end, prot);
+    // one step for a fault in another thread: the areas and the pages
+    // change together
+    spinlock_t *lock = &proc->space->vmas.lock;
+    uint32_t lock_flags = spin_lock_irqsave(lock);
+    kerr_t err = vma_protect_locked(&proc->space->vmas, start, end, prot);
     if (kerr_failed(err))
     {
+        spin_unlock_irqrestore(lock, lock_flags);
         return err;
     }
 
@@ -121,5 +127,6 @@ kerr_t mm_protect(process_t *proc, uintptr_t start, uintptr_t end, uint32_t prot
         }
         arch_protect_page(proc->space->page_directory, page, page_flags);
     }
+    spin_unlock_irqrestore(lock, lock_flags);
     return KERR_OK;
 }

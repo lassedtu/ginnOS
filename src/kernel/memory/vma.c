@@ -50,6 +50,16 @@ static bool valid_range(uintptr_t start, uintptr_t end)
 void vma_table_init(vma_table_t *table)
 {
     table->count = 0;
+    spinlock_init(&table->lock);
+}
+
+void vma_table_copy(vma_table_t *dst, const vma_table_t *src)
+{
+    for (uint32_t i = 0; i < src->count; i++)
+    {
+        dst->areas[i] = src->areas[i];
+    }
+    dst->count = src->count;
 }
 
 static kerr_t insert_areas(vma_table_t *table, uintptr_t start, uintptr_t end, uint32_t prot,
@@ -80,10 +90,16 @@ static kerr_t insert_areas(vma_table_t *table, uintptr_t start, uintptr_t end, u
 kerr_t vma_insert(vma_table_t *table, uintptr_t start, uintptr_t end, uint32_t prot,
                   vma_kind_t kind)
 {
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&table->lock);
     kerr_t err = insert_areas(table, start, end, prot, kind);
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&table->lock, flags);
     return err;
+}
+
+kerr_t vma_insert_locked(vma_table_t *table, uintptr_t start, uintptr_t end, uint32_t prot,
+                         vma_kind_t kind)
+{
+    return insert_areas(table, start, end, prot, kind);
 }
 
 vma_t *vma_find(vma_table_t *table, uintptr_t addr)
@@ -195,10 +211,15 @@ static kerr_t remove_areas(vma_table_t *table, uintptr_t start, uintptr_t end)
 
 kerr_t vma_remove(vma_table_t *table, uintptr_t start, uintptr_t end)
 {
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&table->lock);
     kerr_t err = remove_areas(table, start, end);
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&table->lock, flags);
     return err;
+}
+
+kerr_t vma_remove_locked(vma_table_t *table, uintptr_t start, uintptr_t end)
+{
+    return remove_areas(table, start, end);
 }
 
 /**
@@ -261,8 +282,13 @@ static kerr_t protect_areas(vma_table_t *table, uintptr_t start, uintptr_t end, 
 
 kerr_t vma_protect(vma_table_t *table, uintptr_t start, uintptr_t end, uint32_t prot)
 {
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&table->lock);
     kerr_t err = protect_areas(table, start, end, prot);
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&table->lock, flags);
     return err;
+}
+
+kerr_t vma_protect_locked(vma_table_t *table, uintptr_t start, uintptr_t end, uint32_t prot)
+{
+    return protect_areas(table, start, end, prot);
 }

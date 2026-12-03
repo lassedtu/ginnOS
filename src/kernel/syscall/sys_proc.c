@@ -554,14 +554,21 @@ static syscall_ret_t sbrk_locked(struct registers *regs)
             return -1;
         }
 
+        // the page lock: a fault in another thread reads the areas
+        uint32_t lock_flags = spin_lock_irqsave(&proc->space->vmas.lock);
         vma_t *heap = vma_find_kind(&proc->space->vmas, VMA_HEAP);
+        kerr_t err = KERR_OK;
         if (heap && heap->end == page)
         {
-        kerr_t err = KERR_OK;
             heap->end = end;
         }
-        else if (kerr_failed(vma_insert(&proc->space->vmas, page, end, PROT_READ | PROT_WRITE,
-                                        VMA_HEAP)))
+        else
+        {
+            err = vma_insert_locked(&proc->space->vmas, page, end, PROT_READ | PROT_WRITE,
+                                    VMA_HEAP);
+        }
+        spin_unlock_irqrestore(&proc->space->vmas.lock, lock_flags);
+        if (kerr_failed(err))
         {
             return -1;
         }

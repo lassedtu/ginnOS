@@ -10,13 +10,18 @@
  * on.
  *
  * locking: the threads of a process share the table. the memory syscalls
- * take the user space's lock (user_space.h), so one changes it at a time;
- * each change runs with interrupts masked, so a page fault in another
- * thread (mm_fault_in, also masked) never sees half of one.
+ * take the user space's mutex (user_space.h), so one changes it at a time.
+ * the table's spinlock (the page lock, as mm->page_table_lock in Linux)
+ * guards the table and the page tables of the space: each change holds it,
+ * so a page fault in another thread (mm_fault_in, which holds it too)
+ * never sees half of one. the functions that change the table take it;
+ * vma_find and the other readers do not, so their caller holds it, or the
+ * user space's mutex, or the space is not in use yet.
  */
 
 #include "common/stdint.h"
 #include "common/error.h"
+#include "kernel/sync/spinlock.h"
 
 // most areas one process can have (a thread's stack takes two: the
 // stack and its guard page)
@@ -53,6 +58,7 @@ typedef struct
 {
     vma_t areas[VMA_MAX];
     uint32_t count;
+    spinlock_t lock; // the page lock of the space (see above)
 } vma_table_t;
 
 /**
@@ -119,6 +125,30 @@ uintptr_t vma_find_free(const vma_table_t *table, size_t length, uintptr_t low, 
  *         range, KERR_NOSPC if a split needs a slot and the table is full.
  */
 kerr_t vma_remove(vma_table_t *table, uintptr_t start, uintptr_t end);
+
+/**
+ * vma_remove() for a caller that holds the table's lock.
+ */
+kerr_t vma_remove_locked(vma_table_t *table, uintptr_t start, uintptr_t end);
+
+/**
+ * vma_protect() for a caller that holds the table's lock.
+ */
+kerr_t vma_protect_locked(vma_table_t *table, uintptr_t start, uintptr_t end, uint32_t prot);
+
+/**
+ * vma_insert() for a caller that holds the table's lock.
+ */
+kerr_t vma_insert_locked(vma_table_t *table, uintptr_t start, uintptr_t end, uint32_t prot,
+                         vma_kind_t kind);
+
+/**
+ * copy the areas of one table into another (fork). the source's lock is
+ * held by the caller; the destination is not in use yet.
+ * @param dst the new table.
+ * @param src the table to copy.
+ */
+void vma_table_copy(vma_table_t *dst, const vma_table_t *src);
 
 /**
  * change the protection of [start, end). every byte of the range must be in

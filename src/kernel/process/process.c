@@ -214,12 +214,12 @@ process_t *process_fork(const struct registers *regs)
     // the memory: the same areas, and the parent's pages shared
     // copy-on-write
     // another thread of the parent may not change the memory while it is
-    // copied: its syscalls wait for the lock, and its page faults for the
-    // interrupts
+    // copied: its syscalls wait for the mutex, and its page faults for the
+    // page lock
     mutex_lock(&parent->space->lock);
     uint32_t flags = spin_lock_irqsave(&parent->space->vmas.lock);
     bool copied = arch_copy_user_space(child->space->page_directory, parent->space->page_directory);
-    child->space->vmas = parent->space->vmas;
+    vma_table_copy(&child->space->vmas, &parent->space->vmas);
     child->space->brk = parent->space->brk;
     spin_unlock_irqrestore(&parent->space->vmas.lock, flags);
     mutex_unlock(&parent->space->lock);

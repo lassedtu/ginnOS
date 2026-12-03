@@ -118,11 +118,12 @@ bool mm_fault_in(process_t *proc, uintptr_t addr, bool write)
     }
 
     // the threads of a process share the pages: one fault is handled at a
-    // time, and never while another thread changes the areas (they change
-    // them with interrupts masked too)
-    uint32_t flags = arch_irq_save();
+    // time, and never while another thread changes the areas (it holds the
+    // page lock too)
+    spinlock_t *lock = &proc->space->vmas.lock;
+    uint32_t flags = spin_lock_irqsave(lock);
     bool fixed = fault_in(proc, addr, write);
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(lock, flags);
     return fixed;
 }
 
