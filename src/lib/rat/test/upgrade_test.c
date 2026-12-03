@@ -2,7 +2,8 @@
  * @file upgrade_test.c
  * @brief the rat tests: upgrades and downgrades of an installed package.
  *        the new version removes files and folders, changes a file into a
- *        folder, and is stopped after each operation.
+ *        folder, and is stopped after each operation. settings files that
+ *        the person changed stay.
  */
 
 #include "hosttest.h"
@@ -198,9 +199,71 @@ static void test_upgrade_interrupted(void)
     CHECK_EQ(stop, 12);
 }
 
+/** a package "conf" with settings files; version 2 changes main and plain */
+static void make_conf(const char *path, const char *version)
+{
+    bool two = same(version, "2.0");
+    gzFile gz = start_package(path, "conf", version);
+    tb_member(gz, "etc", '5', 0755, NULL, 0, NULL);
+    tb_member(gz, "etc/conf", '5', 0755, NULL, 0, NULL);
+    tb_member(gz, "etc/conf/main.conf", '0', 0644, two ? "a=2\n" : "a=1\n", 4, NULL);
+    if (!two)
+    {
+        tb_member(gz, "etc/conf/old.conf", '0', 0644, "o\n", 2, NULL);
+    }
+    tb_member(gz, "etc/conf/plain.conf", '0', 0644, two ? "p2\n" : "p1\n", 3, NULL);
+    tb_member(gz, "etc/conf/same.conf", '0', 0644, "s\n", 2, NULL);
+    tb_close(gz);
+}
+
+static void test_settings(void)
+{
+    make_conf(at("conf1.rat"), "1.0");
+    make_conf(at("conf2.rat"), "2.0");
+    new_root();
+    rat_t *rat = open_root();
+    if (!rat)
+    {
+        return;
+    }
+    rat_error_t err;
+    CHECK(install(rat, at("conf1.rat"), 0, NULL, &err) == 0);
+    write_text(at("root/etc/conf/main.conf"), "mine\n");
+    write_text(at("root/etc/conf/same.conf"), "mine s\n");
+    write_text(at("root/etc/conf/old.conf"), "mine o\n");
+
+    // a folder where the new main.conf goes is refused before a change
+    mkdir(at("root/etc/conf/main.conf.ratnew"), 0755);
+    CHECK(install(rat, at("conf2.rat"), 0, NULL, &err) == -1 &&
+          contains(err.message, "main.conf.ratnew is a folder"));
+    CHECK(has_text(at("root/etc/conf/plain.conf"), "p1\n"));
+    rmdir(at("root/etc/conf/main.conf.ratnew"));
+
+    notes_t notes = {0};
+    CHECK(install(rat, at("conf2.rat"), 0, &notes, &err) == 0);
+    CHECK(notes.count == 2);
+    CHECK(has_text(at("root/etc/conf/main.conf"), "mine\n"));
+    CHECK(has_text(at("root/etc/conf/main.conf.ratnew"), "a=2\n"));
+    CHECK(has_text(at("root/etc/conf/same.conf"), "mine s\n"));
+    CHECK(!exists(at("root/etc/conf/same.conf.ratnew")));
+    CHECK(has_text(at("root/etc/conf/old.conf"), "mine o\n"));
+    CHECK(has_text(at("root/etc/conf/plain.conf"), "p2\n"));
+
+    // remove keeps the changed settings files and removes the others
+    notes = (notes_t){0};
+    CHECK(rat_remove(rat, "conf", keep_note, &notes, &err) == 0);
+    CHECK(notes.count == 2 && contains(notes.last, "same.conf was changed, so it stays"));
+    CHECK(has_text(at("root/etc/conf/main.conf"), "mine\n"));
+    CHECK(has_text(at("root/etc/conf/same.conf"), "mine s\n"));
+    CHECK(!exists(at("root/etc/conf/plain.conf")));
+    CHECK(exists(at("root/etc/passwd")));
+    rat_close(rat);
+}
+
 void test_upgrades(void)
 {
     test_upgrade();
     test_upgrade_refused();
     test_upgrade_interrupted();
+    test_settings();
 }

@@ -10,6 +10,10 @@
  * of the old version that the new one does not have, makes the folders,
  * moves the files and links into place (a rename replaces a file of the
  * old version), and puts the record in place of the old one.
+ *
+ * a settings file (under etc/) that the person changed stays. when the
+ * new version changes it too, the new file goes next to it, with the
+ * name <path>.ratnew.
  */
 
 #include "internal.h"
@@ -266,6 +270,12 @@ static int remove_old(rat_t *rat, const rat_package_t *package, const old_t *old
             continue; // a folder, or a path that a rename replaces
         }
         rat_disk_t state = rat_disk_state(rat, was);
+        if (state == RAT_DISK_CHANGED && rat_is_settings(was))
+        {
+            rat_say(note, context, "/%s was changed, so it stays; the new version does not use it",
+                    was->path);
+            continue;
+        }
         if (state == RAT_DISK_CHANGED)
         {
             rat_say(note, context, "/%s was changed after the install; it is removed too",
@@ -292,6 +302,59 @@ static int remove_old(rat_t *rat, const rat_package_t *package, const old_t *old
 }
 
 /** the list of operations of the install */
+/** where a file of the new version goes */
+typedef enum
+{
+    PUT_IN_PLACE, // at its path
+    PUT_NEXT_TO,  // at <path>.ratnew: the person changed the settings file
+    PUT_NOWHERE,  // the person changed the settings file, and the new one is the same as the old
+} put_t;
+
+/**
+ * find where a file of the new version goes. only a settings file that
+ * the old version has, and that the person changed, does not go in place.
+ * @return 0, or -1 when <path>.ratnew is a folder.
+ */
+static int find_place(rat_t *rat, const rat_entry_t *entry, const old_t *old, put_t *put_out,
+                      rat_error_t *err)
+{
+    *put_out = PUT_IN_PLACE;
+    const rat_entry_t *was = old_entry(old, entry->path);
+    if (!rat_is_settings(entry) || !was || was->type != RAT_ENTRY_FILE ||
+        rat_disk_state(rat, was) != RAT_DISK_CHANGED)
+    {
+        return 0;
+    }
+    char *path = rat_path(rat, entry->path);
+    uint8_t sha[32];
+    bool already_new = path && rat_sha256_file(path, sha, NULL) == 0 &&
+                       memcmp(sha, entry->sha256, sizeof(sha)) == 0;
+    free(path);
+    if (already_new)
+    {
+        return 0; // the person made the same change as the new version
+    }
+    if (memcmp(was->sha256, entry->sha256, sizeof(sha)) == 0)
+    {
+        *put_out = PUT_NOWHERE;
+        return 0;
+    }
+
+    char rel[RAT_PATH_MAX + sizeof(RAT_NEW_SUFFIX)];
+    snprintf(rel, sizeof(rel), "%s" RAT_NEW_SUFFIX, entry->path);
+    path = rat_path(rat, rel);
+    struct stat st;
+    bool folder = path && lstat(path, &st) == 0 && S_ISDIR(st.st_mode);
+    free(path);
+    if (folder)
+    {
+        return rat_fail(err, "/%s is a folder: the new version of /%s goes there", rel,
+                        entry->path);
+    }
+    *put_out = PUT_NEXT_TO;
+    return 0;
+}
+
 static int make_list(rat_t *rat, const rat_package_t *package, const old_t *old,
                      const rat_owners_t *owners, rat_txn_t *txn, rat_note_t note, void *context,
                      rat_error_t *err)
@@ -317,9 +380,24 @@ static int make_list(rat_t *rat, const rat_package_t *package, const old_t *old,
         }
         else
         {
+            put_t put;
+            if (find_place(rat, entry, old, &put, err) != 0)
+            {
+                return -1;
+            }
             char name[RAT_STAGE_NAME_MAX];
             rat_stage_name(entry->path, name);
-            added = rat_txn_add(txn, "move %s %s", name, entry->path);
+            added = 0;
+            if (put == PUT_IN_PLACE)
+            {
+                added = rat_txn_add(txn, "move %s %s", name, entry->path);
+            }
+            else if (put == PUT_NEXT_TO)
+            {
+                rat_say(note, context, "/%s was changed, so it stays; the new version is /%s%s",
+                        entry->path, entry->path, RAT_NEW_SUFFIX);
+                added = rat_txn_add(txn, "move %s %s%s", name, entry->path, RAT_NEW_SUFFIX);
+            }
         }
         if (added != 0)
         {

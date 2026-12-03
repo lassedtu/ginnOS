@@ -5,7 +5,8 @@
  * the files and links of the package go, then its folders, the deepest
  * first, when they are empty and the base image and the other packages
  * do not use them. the record goes last, so an interrupted remove still
- * has a record until the transaction is done.
+ * has a record until the transaction is done. a settings file (under
+ * etc/) that the person changed stays.
  */
 
 #include "internal.h"
@@ -66,6 +67,11 @@ static bool check_on_disk(rat_t *rat, const rat_entry_t *entry, rat_note_t note,
         rat_say(note, context, "/%s is now a folder, so it stays", entry->path);
         return false;
     case RAT_DISK_CHANGED:
+        if (rat_is_settings(entry))
+        {
+            rat_say(note, context, "/%s was changed, so it stays", entry->path);
+            return false;
+        }
         rat_say(note, context, "/%s was changed after the install; it is removed too",
                 entry->path);
         return true;

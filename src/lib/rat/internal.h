@@ -248,6 +248,15 @@ void rat_owners_free(rat_owners_t *owners);
  */
 const rat_owned_t *rat_owners_find(const rat_owners_t *owners, const char *path, int *count_out);
 
+/**
+ * true if a path of a package is a settings file: a file under etc/. a
+ * settings file that the person changed stays at an upgrade or a remove.
+ */
+bool rat_is_settings(const rat_entry_t *entry);
+
+/** the end of the name that a new settings file gets when the person changed the old one */
+#define RAT_NEW_SUFFIX ".ratnew"
+
 /** true if the base image, or a package other than name, owns path */
 bool rat_owned_by_other(const rat_owners_t *owners, const char *path, const char *name);
 
