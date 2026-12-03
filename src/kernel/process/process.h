@@ -98,7 +98,8 @@ typedef struct process
     uintptr_t entry;        // ELF entry point (used by trampoline on first schedule)
     wait_queue_t child_exit; // where this process waits for a child to exit
     volatile uint32_t child_events; // changes before each wake of child_exit
-    bool reaped;            // a waitpid took this zombie and destroys it
+    bool reaped;            // a waitpid or the orphan reap took this zombie and destroys it
+    volatile bool on_cpu;   // a core runs it, or has not ended the switch away from it
     char **argv;            // kernel-heap copy of argv (freed at exit)
 
     // intrusive doubly-linked list for the scheduler ready queue.
@@ -271,7 +272,7 @@ void process_orphan_children(process_t *parent);
 
 /**
  * record that an orphan (no parent) has become a zombie and must be reaped
- * by the kernel. call with interrupts masked, just before it switches away.
+ * by the kernel. the reap waits until the zombie has left its core.
  */
 void process_note_orphan_zombie(void);
 

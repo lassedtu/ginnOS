@@ -226,8 +226,25 @@ void scheduler_finish(uint32_t flags)
     arch_irq_restore(flags);
 }
 
+/**
+ * the end of a context switch, in the process that runs next: the process
+ * that this core left is off its stack now, so another core can run it or
+ * free it (process_destroy waits for on_cpu).
+ */
+static void finish_switch(void)
+{
+    cpu_t *cpu = cpu_current();
+    process_t *prev = cpu->switch_prev;
+    cpu->switch_prev = NULL;
+    if (prev)
+    {
+        __atomic_store_n(&prev->on_cpu, false, __ATOMIC_RELEASE);
+    }
+}
+
 void scheduler_tail(void)
 {
+    finish_switch();
     spin_unlock(&sched_lock);
     process_reap_orphans();
 }
@@ -280,6 +297,8 @@ void schedule_locked(void)
 
     // switch to the next process
     next->state = PROC_STATE_RUNNING;
+    next->on_cpu = true;
+    cpu_current()->switch_prev = current;
     process_set_current(next);
 
     // update TSS kernel stack to the new process's kernel stack top
@@ -314,6 +333,7 @@ void schedule_locked(void)
         uintptr_t dummy_esp;
         arch_context_switch(&dummy_esp, next->kernel_esp);
     }
+    finish_switch();
 }
 
 bool scheduler_is_active(void)

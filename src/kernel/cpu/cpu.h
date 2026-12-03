@@ -28,6 +28,7 @@ typedef struct cpu
     uintptr_t user_sp;        // CPU_USER_SP: the user stack while the syscall entry runs
     uint32_t index;           // 0 for the boot core
     struct process *current;  // the process that runs on this core
+    struct process *switch_prev; // the process this core switches away from, until the switch ends
     uint32_t ticks_remaining; // timer ticks before the scheduler switches
     uint32_t apic_id;         // the local APIC id of the core
     uintptr_t idle_stack;     // the bottom of the stack the core starts on (0: boot core)
