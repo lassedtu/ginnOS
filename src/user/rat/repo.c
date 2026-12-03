@@ -107,8 +107,9 @@ int cmd_search(const options_t *options, int argc, char **argv)
         char version[RAT_VERSION_MAX + 24];
         snprintf(version, sizeof(version), "%s-%ld", remote->info.version, remote->info.release);
         // an installed package has a '*' before its name
-        printf("%c %-*s  %-*s  %s\n", installed ? '*' : ' ', name_width, remote->info.name,
-               version_width, version, remote->info.description);
+        printf("%c %-*s  %-*s  ", installed ? '*' : ' ', name_width, remote->info.name,
+               version_width, version);
+        out_description(remote->info.description, name_width + version_width + 6);
     }
     int status = EXIT_OK;
     if (found == 0)

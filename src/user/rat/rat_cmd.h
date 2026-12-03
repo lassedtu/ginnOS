@@ -76,6 +76,13 @@ void out_progress_end(progress_t *progress);
  */
 bool need_root(const options_t *options, const char *command);
 
+/**
+ * print a description and '\n'. when stdout is a terminal, the text
+ * stops before the last column, with "..." where it was cut.
+ * @param used the columns that the line has before the description.
+ */
+void out_description(const char *text, int used);
+
 /** true if an argument is a package file and not a package name */
 bool arg_is_file(const char *argument);
 

@@ -50,8 +50,8 @@ int cmd_list(const options_t *options, int argc, char **argv)
         for (int i = 0; i < count; i++)
         {
             snprintf(version, sizeof(version), "%s-%ld", infos[i].version, infos[i].release);
-            printf("%-*s  %-*s  %s\n", name_width, infos[i].name, version_width, version,
-                   infos[i].description);
+            printf("%-*s  %-*s  ", name_width, infos[i].name, version_width, version);
+            out_description(infos[i].description, name_width + version_width + 4);
         }
         if (count == 0 && isatty(1))
         {

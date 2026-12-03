@@ -9,6 +9,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -137,4 +138,50 @@ bool need_root(const options_t *options, const char *command)
     }
     out_error("%s needs root; use su", command);
     return false;
+}
+
+/** the columns of stdout, or 0 when it is not a terminal */
+static int stdout_width(void)
+{
+    struct winsize size;
+    if (!isatty(1) || ioctl(1, TIOCGWINSZ, &size) != 0)
+    {
+        return 0;
+    }
+    return size.ws_col > 0 ? size.ws_col : 80;
+}
+
+void out_description(const char *text, int used)
+{
+    int width = stdout_width();
+    // a character in the last column makes some terminals go to the next
+    // line before the '\n', which then gives an empty line
+    int room = width - used - 1;
+    size_t length = strlen(text);
+    int characters = 0;
+    for (size_t i = 0; i < length; i++)
+    {
+        characters += ((unsigned char)text[i] & 0xc0) != 0x80;
+    }
+    if (width == 0 || characters <= room)
+    {
+        printf("%s\n", text);
+        return;
+    }
+    if (room < 4)
+    {
+        printf("\n");
+        return;
+    }
+    // keep room - 3 characters, then "..."; a cut never splits a UTF-8 sequence
+    int keep = room - 3;
+    size_t end = 0;
+    for (int kept = 0; end < length; end++)
+    {
+        if (((unsigned char)text[end] & 0xc0) != 0x80 && kept++ == keep)
+        {
+            break;
+        }
+    }
+    printf("%.*s...\n", (int)end, text);
 }
