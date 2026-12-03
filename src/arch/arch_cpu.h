@@ -7,6 +7,7 @@
  *        i686 a GDT entry in FS, as in Linux.
  */
 
+#include "common/stddef.h"
 #include "common/stdint.h"
 
 struct cpu;
@@ -63,3 +64,14 @@ bool arch_cpu_start(struct cpu *cpu);
  *        and its page tables stay, because that core can still start late.
  */
 void arch_smp_finish(bool all_started);
+
+/** the size of the buffer for arch_cpu_model(), with the terminating 0 */
+#define ARCH_CPU_MODEL_MAX 49
+
+/**
+ * the model name of the CPU, as the CPU gives it (the CPUID brand string
+ * on x86), or "unknown".
+ * @param buffer receives the name, terminated by 0.
+ * @param size the size of buffer, at most ARCH_CPU_MODEL_MAX is used.
+ */
+void arch_cpu_model(char *buffer, size_t size);

@@ -8,7 +8,9 @@
 #include "kernel/fs/block_cache.h"
 #include "drivers/pci/pci.h"
 #include "drivers/pci/pci_irq.h"
+#include "arch/arch_cpu.h"
 #include "kernel/audio/audio.h"
+#include "kernel/cpu/cpu.h"
 #include "kernel/memory/heap.h"
 #include "kernel/memory/pmm.h"
 #include "kernel/process/process.h"
@@ -28,6 +30,7 @@
  *   /proc/interrupts    the device interrupts and their counts
  *   /proc/audio         the sound device and its counters
  *   /proc/net           the network interfaces and their counters
+ *   /proc/cpuinfo       the cores that run
  *   /proc/<pid>/status  a process's name, state, parent and resources
  *   /proc/self          the calling process's directory
  *
@@ -35,8 +38,8 @@
  * file, so a reader sees one consistent snapshot.
  */
 
-// most bytes of one file's text
-#define PROCFS_TEXT_MAX 2048
+// most bytes of one file's text (cpuinfo of 64 cores is the largest)
+#define PROCFS_TEXT_MAX 8192
 
 // most processes a directory listing shows
 #define PROCFS_PIDS_MAX PROCESS_MAX
@@ -60,9 +63,9 @@ typedef struct
 } procfs_node_t;
 
 // the files of the root that are not process directories
-static const char *const root_files[] = {"meminfo", "uptime", "pci",    "interrupts",
-                                         "audio",   "net",    "mounts", "self"};
-#define ROOT_FILE_COUNT 8
+static const char *const root_files[] = {"meminfo", "uptime", "pci",  "interrupts", "audio",
+                                         "net",     "mounts", "self", "cpuinfo"};
+#define ROOT_FILE_COUNT 9
 
 /*
  * the kernel's formatter writes one character at a time to a function
@@ -186,6 +189,17 @@ static bool make_text(procfs_node_t *node, const char *name, uint32_t pid)
                    mount->type ? mount->type : "unknown");
         }
     }
+    else if (strcmp(name, "cpuinfo") == 0)
+    {
+        // as Linux: one block for each core
+        char model[ARCH_CPU_MODEL_MAX];
+        arch_cpu_model(model, sizeof(model));
+        for (uint32_t i = 0; i < cpu_count; i++)
+        {
+            FORMAT("processor\t: %u\napicid\t\t: %u\nmodel name\t: %s\n\n", i, cpus[i].apic_id,
+                   model);
+        }
+    }
     else if (strcmp(name, "interrupts") == 0)
     {
         // the device, the mode, the vector or IRQ line, the count
@@ -296,7 +310,7 @@ static kerr_t resolve(const char *path, procfs_node_t *node)
     if (*rest != '\0' || (strcmp(path, "meminfo") != 0 && strcmp(path, "uptime") != 0 &&
                            strcmp(path, "pci") != 0 && strcmp(path, "interrupts") != 0 &&
                            strcmp(path, "audio") != 0 && strcmp(path, "net") != 0 &&
-                           strcmp(path, "mounts") != 0))
+                           strcmp(path, "mounts") != 0 && strcmp(path, "cpuinfo") != 0))
     {
         return KERR_NOENT;
     }
