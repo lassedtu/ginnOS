@@ -125,3 +125,10 @@
  * must be called after isr_initialize().
  */
 void syscall_initialize(void);
+
+/**
+ * set up the system call entry of the core that runs the call (the MSRs of
+ * the syscall instruction on x86_64). syscall_initialize() does it for the
+ * boot core; each other core calls this when it starts.
+ */
+void syscall_init_core(void);

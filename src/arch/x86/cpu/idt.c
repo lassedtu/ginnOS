@@ -105,8 +105,12 @@ void idt_initialize(void)
 {
     ip.limit = sizeof(idt) - 1;
     ip.base = (uintptr_t)&idt;
+    idt_load_core();
+}
 
-    // load the IDT descriptor into the IDTR register
+void idt_load_core(void)
+{
+    // all cores use the same IDT
 #ifdef __x86_64__
     __asm__ volatile("lidt %0" : : "m"(ip));
 #else
