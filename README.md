@@ -503,3 +503,36 @@ console. Everything below is implemented and working today.
 
 - OSDev Wiki: https://wiki.osdev.org/
   The main reference used for low level concepts and implementation.
+
+- Linux man-pages: https://man7.org/linux/man-pages/
+  POSIX threads, thread creation and synchronization, process creation
+  and execution, and C socket programming: creating sockets, accepting
+  connections and sending data.
+
+- Beej's Guide to Network Programming, by Brian "Beej Jorgensen" Hall:
+  https://beej.us/guide/bgnet/html/split/index.html
+  Socket programming in C and the client-server model.
+
+- C11 Committee Draft (N1570):
+  https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf
+  C11 atomic operations, memory ordering, and data races on variables
+  that threads share.
+
+Books:
+
+- *The C Programming Language*, 2nd Edition, by Brian W. Kernighan and
+  Dennis M. Ritchie. The reference for C programming and syntax.
+
+- *Introduction to Computing Systems: From Bits & Gates to C/C++ &
+  Beyond*, 3rd Edition, by Yale N. Patt and Sanjay J. Patel. An
+  introduction to computer systems and C.
+
+- *Modern Operating Systems*, 5th Edition, by Andrew S. Tanenbaum and
+  Herbert Bos. The reference for operating systems and their design.
+
+- *Introduction to Algorithms*, 4th Edition, by Thomas H. Cormen,
+  Charles E. Leiserson, Ronald L. Rivest and Clifford Stein. The
+  reference for algorithms and their design.
+
+- *Networking All-in-One For Dummies*, by Doug Lowe. The reference for
+  networking concepts.
