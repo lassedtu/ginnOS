@@ -59,6 +59,7 @@
 #include "syscall/syscall.h"
 #include "process/process.h"
 #include "scheduler/scheduler.h"
+#include "kernel/cmdline.h"
 #include "usermode/usermode.h"
 
 #ifdef KERNEL_TEST
@@ -253,6 +254,7 @@ void kernel_main(boot_info_t *boot)
     heap_init();
 
     paging_init();
+    cmdline_init(boot);
 
     // reserve the kernel stack region before any address space is cloned,
     // so its page table is shared by every process.
