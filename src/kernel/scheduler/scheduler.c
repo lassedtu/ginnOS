@@ -46,15 +46,18 @@ static void idle_entry(void)
     scheduler_tail();
     for (;;)
     {
-        arch_enable_interrupts();
-        arch_halt();
-
-        // an interrupt handler (the keyboard, say) may have woken a process:
-        // run it now instead of idling until the next timer tick. reading
-        // queue_head unmasked is only a hint; schedule() re-checks it masked.
+        // the test and the halt with interrupts off: the interrupt of a
+        // wakeup after the test ends the halt. reading queue_head without
+        // the lock is only a hint; schedule_locked() reads it again
+        arch_disable_interrupts();
         if (queue_head)
         {
+            arch_enable_interrupts();
             scheduler_yield();
+        }
+        else
+        {
+            arch_safe_halt();
         }
     }
 }
