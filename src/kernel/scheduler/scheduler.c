@@ -8,13 +8,20 @@
 #include "kernel/cpu/cpu.h"
 
 /*
- * locking: the ready queue, the core's ticks_remaining and the current
- * process are shared with the timer interrupt, which calls schedule(). every change to
- * them happens with interrupts masked. schedule() itself must be entered
- * with interrupts masked; each caller that switches away (scheduler_yield,
- * wait_queue_block, the timer's iret) restores its own interrupt state when
- * it is switched back, because the context switch does not carry EFLAGS.
+ * locking: sched_lock guards the ready queue, the state of each process
+ * and the list of each wait queue. it is the innermost lock: code that
+ * holds it takes no other lock.
+ *
+ * the context switch happens with sched_lock held, and the process that
+ * runs next releases it, as in Linux's finish_task_switch: a process that
+ * was switched out returns from schedule_locked() to its caller, which
+ * releases it; a new process releases it in scheduler_tail(). so no other
+ * core can take a process from the queue while its registers are still
+ * being saved. each caller restores its own interrupt state after the
+ * release, because the context switch does not carry EFLAGS.
  */
+
+spinlock_t sched_lock;
 
 // doubly-linked intrusive ready queue (head and tail).
 static process_t *queue_head;
@@ -35,6 +42,7 @@ static uint8_t idle_stack[KERNEL_STACK_SIZE] __attribute__((aligned(4)));
  */
 static void idle_entry(void)
 {
+    scheduler_tail();
     for (;;)
     {
         arch_enable_interrupts();
@@ -139,6 +147,7 @@ static bool queue_contains(process_t *proc)
 
 void scheduler_init(void)
 {
+    spinlock_init(&sched_lock);
     queue_head = NULL;
     queue_tail = NULL;
     queue_count = 0;
@@ -157,6 +166,25 @@ void scheduler_init(void)
     arch_setup_initial_stack(&idle_proc, idle_entry);
 }
 
+void scheduler_ready_locked(process_t *proc)
+{
+    KASSERT(spin_is_held(&sched_lock), "scheduler_ready_locked without sched_lock");
+
+    proc->state = PROC_STATE_READY;
+    queue_push(proc);
+    scheduler_active = 1;
+}
+
+void scheduler_remove_locked(process_t *proc)
+{
+    KASSERT(spin_is_held(&sched_lock), "scheduler_remove_locked without sched_lock");
+
+    if (queue_contains(proc))
+    {
+        queue_remove(proc);
+    }
+}
+
 void scheduler_ready(process_t *proc)
 {
     if (!proc)
@@ -164,17 +192,9 @@ void scheduler_ready(process_t *proc)
         return;
     }
 
-    uint32_t flags = arch_irq_save();
-
-    proc->state = PROC_STATE_READY;
-    queue_push(proc);
-
-    if (!scheduler_active)
-    {
-        scheduler_active = 1;
-    }
-
-    arch_irq_restore(flags);
+    uint32_t flags = spin_lock_irqsave(&sched_lock);
+    scheduler_ready_locked(proc);
+    scheduler_unlock(flags);
 }
 
 void scheduler_remove(process_t *proc)
@@ -184,12 +204,31 @@ void scheduler_remove(process_t *proc)
         return;
     }
 
-    uint32_t flags = arch_irq_save();
-    if (queue_contains(proc))
-    {
-        queue_remove(proc);
-    }
+    uint32_t flags = spin_lock_irqsave(&sched_lock);
+    scheduler_remove_locked(proc);
+    scheduler_unlock(flags);
+}
+
+void scheduler_unlock(uint32_t flags)
+{
+    spin_unlock(&sched_lock);
     arch_irq_restore(flags);
+}
+
+void scheduler_finish(uint32_t flags)
+{
+    spin_unlock(&sched_lock);
+
+    // an orphan that exited on the stack this core just left can be freed
+    // now; this is outside sched_lock, because freeing takes other locks
+    process_reap_orphans();
+    arch_irq_restore(flags);
+}
+
+void scheduler_tail(void)
+{
+    spin_unlock(&sched_lock);
+    process_reap_orphans();
 }
 
 /**
@@ -202,12 +241,10 @@ static uint32_t slice_for(const process_t *proc)
     return ticks < 1 ? 1u : (uint32_t)ticks;
 }
 
-/**
- * perform the actual context switch to the next ready process.
- */
-static void schedule(void)
+void schedule_locked(void)
 {
-    KASSERT(!arch_irqs_enabled(), "schedule() with interrupts enabled");
+    KASSERT(!arch_irqs_enabled(), "schedule_locked() with interrupts enabled");
+    KASSERT(spin_is_held(&sched_lock), "schedule_locked() without sched_lock");
 
     process_t *current = process_current();
     process_t *next = queue_pop();
@@ -265,14 +302,11 @@ static void schedule(void)
     }
     arch_fpu_restore(next->fpu_state);
 
-    // perform the context switch
+    // perform the context switch. this process continues here when it is
+    // switched back, with sched_lock held by the core that did it
     if (current)
     {
         arch_context_switch(&current->kernel_esp, next->kernel_esp);
-
-        // back on some process's stack: an orphan that just exited is off
-        // its own stack now, so it can be freed
-        process_reap_orphans();
     }
     else
     {
@@ -294,6 +328,8 @@ void scheduler_tick(void)
         return;
     }
 
+    // the timer interrupt runs with interrupts masked
+    spin_lock(&sched_lock);
     cpu_t *cpu = cpu_current();
     if (cpu->ticks_remaining > 0)
     {
@@ -302,8 +338,10 @@ void scheduler_tick(void)
 
     if (cpu->ticks_remaining == 0)
     {
-        schedule();
+        schedule_locked();
     }
+    spin_unlock(&sched_lock);
+    process_reap_orphans();
 }
 
 void scheduler_yield(void)
@@ -313,8 +351,8 @@ void scheduler_yield(void)
         return;
     }
 
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&sched_lock);
     cpu_current()->ticks_remaining = 0;
-    schedule();
-    arch_irq_restore(flags);
+    schedule_locked();
+    scheduler_finish(flags);
 }

@@ -4,6 +4,7 @@
 #include "arch/arch_context.h"
 #include "kernel/process/process.h"
 #include "kernel/panic.h"
+#include "kernel/scheduler/scheduler.h"
 #include "common/stdint.h"
 
 /**
@@ -14,6 +15,8 @@
  */
 static void process_entry_trampoline(void)
 {
+    scheduler_tail();
+
     process_t *proc = process_current();
     if (!proc)
     {

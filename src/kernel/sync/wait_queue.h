@@ -56,9 +56,9 @@ void wait_queue_block(wait_queue_t *wq);
  * long as the process sleeps and holding it again on return.
  *
  * this is the check-then-sleep pattern: take the lock, test a condition,
- * and if it is not met call this. interrupts stay masked from the test
- * until the process is on the queue, so a wake from another process or an
- * IRQ handler cannot slip in between and be lost. callers re-test the
+ * and if it is not met call this. the lock is held from the test until
+ * the process is on the queue, so a waker, which takes the lock to change
+ * the condition, cannot slip in between and be lost. callers re-test the
  * condition in a loop after waking.
  * @param wq the queue to block on.
  * @param lock a lock taken with spin_lock_irqsave() by the caller.
@@ -95,9 +95,36 @@ void wait_queue_block_interruptible(wait_queue_t *wq);
 void wait_queue_block_locked_interruptible(wait_queue_t *wq, spinlock_t *lock);
 
 /**
+ * sleep on a queue while a counter has the value the caller saw, until a
+ * wake or a signal. a waker changes the counter, then wakes the queue: a
+ * change before the sleep is seen, a later one finds the process asleep.
+ * for a condition that no single lock guards (waitpid).
+ * @param wq the queue to sleep on.
+ * @param word the counter.
+ * @param seen the value the caller read before it tested its condition.
+ */
+void wait_queue_wait_word(wait_queue_t *wq, const volatile uint32_t *word, uint32_t seen);
+
+/**
+ * sleep on a queue: the common part of the block functions, for code that
+ * builds its own (the timed queues). call it with sched_lock held and
+ * interrupts masked. an interruptible sleep with a signal pending returns
+ * at once. it returns with sched_lock held.
+ * @param wq the queue to sleep on.
+ * @param interruptible true if a signal wakes the process.
+ */
+void wait_queue_sleep_locked(wait_queue_t *wq, bool interruptible);
+
+/**
+ * wait_queue_wake_all() for a caller that holds sched_lock.
+ * @param wq the queue to drain.
+ */
+void wait_queue_wake_all_locked(wait_queue_t *wq);
+
+/**
  * take a process out of the queue it sleeps on, if it sleeps
- * interruptibly, and make it runnable (a signal arrived). call with
- * interrupts masked.
+ * interruptibly, and make it runnable (a signal arrived). it takes
+ * sched_lock.
  * @param proc the process.
  * @return true if it was asleep and is now woken.
  */

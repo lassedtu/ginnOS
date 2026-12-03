@@ -3,8 +3,9 @@
 #include "kernel/process/process.h"
 #include "arch/x86/cpu/isr.h"
 
-// the return half of isr_common (isr.asm): pops a struct registers, then irets
-extern void isr_exit(void);
+// a fork child starts here (isr.asm): scheduler_tail, then isr_exit, which
+// pops a struct registers and irets
+extern void isr_fork_return(void);
 
 /**
  * @file arch_context_x86.c
@@ -59,9 +60,10 @@ void arch_setup_fork_stack(process_t *child, const struct registers *regs, uintp
     }
 
     // below it, the frame arch_context_switch pops: four registers, then a
-    // return address into isr_exit, with ESP left at the saved registers
+    // return address into isr_fork_return, with ESP left at the saved
+    // registers
     uintptr_t *sp = (uintptr_t *)frame;
-    *(--sp) = (uintptr_t)isr_exit; // eip
+    *(--sp) = (uintptr_t)isr_fork_return; // eip
 #ifdef __x86_64__
     for (int i = 0; i < 6; i++)
     {

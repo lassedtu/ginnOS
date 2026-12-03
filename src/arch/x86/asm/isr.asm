@@ -62,8 +62,8 @@ isr_common:
     call isr_handler
     add esp, 4          ; clean up the argument
 
-; the return half of isr_common. a forked child starts here, with ESP at a
-; copy of its parent's saved registers (arch_setup_fork_stack).
+; the return half of isr_common. a forked child comes here from
+; isr_fork_return, with ESP at a copy of its parent's saved registers.
 global isr_exit
 isr_exit:
     pop eax             ; restore the original data segment selector
@@ -77,3 +77,12 @@ isr_exit:
     popa                ; restore general-purpose registers
     add esp, 8          ; remove interrupt number and error code from stack
     iret                ; return from interrupt (pops eip, cs, eflags, esp, ss)
+
+; a fork child starts here (arch_setup_fork_stack): ESP is at its saved
+; registers. scheduler_tail releases the scheduler lock that the switch to
+; it holds, then the child returns to user mode as from the syscall.
+extern scheduler_tail
+global isr_fork_return
+isr_fork_return:
+    call scheduler_tail
+    jmp isr_exit
