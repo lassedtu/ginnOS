@@ -29,6 +29,10 @@ icons: $(ICONS_PACKS)
 $(WALLPAPER_OUT): $(wildcard $(WALLPAPER)) tools/wallpaper/make.py
 	$(PYTHON) tools/wallpaper/make.py "$(WALLPAPER)" $@ $(RESOLUTION)
 
+# the files of the ports go into the image, but not those of a port that
+# is a rat package (it has a package.conf; see mk/packages.mk)
+IMAGE_PORT_ROOTS := $(foreach p,$(filter-out $(PACKAGE_PORTS),$(PORTS)),$(PORTS_DIR)/$(p)/root)
+
 rootfs-image: $(ROOTFS_KERNEL) user-programs $(PORT_STAMPS) $(if $(filter 1,$(ICONS)),$(ICONS_PACKS)) \
               $(if $(WALLPAPER),$(WALLPAPER_OUT))
 	rm -rf $(ROOTFS_STAGING)
@@ -39,7 +43,7 @@ rootfs-image: $(ROOTFS_KERNEL) user-programs $(PORT_STAMPS) $(if $(filter 1,$(IC
 	@for prog in $(USER_PROGRAMS); do \
 		cp $$prog $(ROOTFS_STAGING)/bin/$$(basename $$prog); \
 	done
-	@for root in $(PORT_ROOTS); do \
+	@for root in $(IMAGE_PORT_ROOTS); do \
 		for f in $$(cd $$root && find . ! -type d); do \
 			if [ -e $(ROOTFS_STAGING)/$$f ] || [ -L $(ROOTFS_STAGING)/$$f ]; then \
 				echo "$${f#.} is in a port ($$root) and in ginnOS"; exit 1; \

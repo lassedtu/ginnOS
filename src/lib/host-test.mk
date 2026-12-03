@@ -9,6 +9,7 @@
 #   LIBS         - other libraries the test needs (their sources are built in)
 #   EXTRA_CFLAGS - more compiler flags
 #   HOST_LDLIBS  - host libraries to link (-lz)
+#   HOST_DEPS    - files that must be made before the test is compiled
 #
 # TEST_DIR is the test directory's absolute path, for test data files.
 # the host compiler builds them with the undefined behaviour sanitizer.
@@ -39,6 +40,7 @@ ALL_SRCS := $(SRCS) $(LIB_SRCS) $(HOSTTEST)/hosttest.c \
 run: $(OUT)/$(TEST)
 	cd $(OUT) && GOLDEN_DIR=$(abspath golden) GOLDEN=$(GOLDEN) ./$(TEST)
 
-$(OUT)/$(TEST): $(ALL_SRCS) $(ROOT)/src/lib/host-test.mk Makefile $(wildcard ../include/*.h ../*.h *.h $(HOSTTEST)/*.h)
+$(OUT)/$(TEST): $(ALL_SRCS) $(HOST_DEPS) $(ROOT)/src/lib/host-test.mk Makefile \
+                $(wildcard ../include/*.h ../*.h *.h $(HOSTTEST)/*.h)
 	@mkdir -p $(OUT)
 	$(HOST_CC) $(CFLAGS) $(ALL_SRCS) $(HOST_LDLIBS) -lm -o $@

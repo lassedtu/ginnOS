@@ -20,12 +20,6 @@
 
 #include "conf.h"
 
-#ifdef __x86_64__
-#define MACHINE_ARCH "x86_64"
-#else
-#define MACHINE_ARCH "i686"
-#endif
-
 /** the name of the owner of a path, for a message */
 static const char *owner_text(const rat_owned_t *owned, char *buffer, size_t size)
 {
@@ -228,7 +222,7 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
     rat_txn_t txn;
     rat_txn_init(&txn);
     int result = -1;
-    if (rat_package_unpack(path, MACHINE_ARCH, stage, &package, err) != 0)
+    if (rat_package_unpack(path, RAT_MACHINE_ARCH, stage, &package, err) != 0)
     {
         goto clean_stage;
     }

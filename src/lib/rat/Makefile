@@ -1,16 +1,19 @@
 LIB  := rat
-SRCS := archive.c db.c info.c install.c open.c query.c remove.c txn.c util.c
+SRCS := archive.c db.c download.c index.c info.c install.c open.c query.c remove.c repo.c \
+        signature.c txn.c util.c
 LIBS := conf
 
-# zlib comes from its port in the sysroot. without it (make PORTS=) there
-# is no librat, and no rat.
+# zlib, mbedtls and curl come from their ports in the sysroot. without
+# them (make PORTS=) there is no librat, and no rat.
 SYSROOT := $(BUILD_ROOT)/sysroot
 EXTRA_CFLAGS := -idirafter $(SYSROOT)/usr/include
 
-ifeq ($(wildcard $(SYSROOT)/usr/include/zlib.h),)
+NEEDS := $(SYSROOT)/usr/include/zlib.h $(SYSROOT)/usr/include/mbedtls/pk.h \
+         $(SYSROOT)/usr/include/curl/curl.h
+ifneq ($(words $(wildcard $(NEEDS))),$(words $(NEEDS)))
 .PHONY: all print-srcs
 all:
-	@echo "librat: not built (no zlib in the sysroot; build the zlib port)"
+	@echo "librat: not built (no zlib, mbedtls or curl in the sysroot; build the ports)"
 print-srcs:
 	@echo $(SRCS)
 else

@@ -5,12 +5,26 @@
  * @brief the parts of librat that its source files share.
  */
 
+#include "conf.h"
 #include "rat.h"
 
 #include <stdio.h>
 
+/** the architecture of this machine, as packages name it */
+#ifdef __x86_64__
+#define RAT_MACHINE_ARCH "x86_64"
+#else
+#define RAT_MACHINE_ARCH "i686"
+#endif
+
 /** the most members in a package */
 #define RAT_ENTRIES_MAX 65536
+
+/** the longest description and licence */
+#define RAT_TEXT_MAX 512
+
+/** the folder of the public keys that sign the index, relative to the root */
+#define RAT_KEYS_DIR "etc/rat/keys"
 
 /** the largest .RATINFO */
 #define RAT_RATINFO_MAX 65536
@@ -109,6 +123,26 @@ void rat_entry_clear(rat_entry_t *entry);
  * @return 0, or -1.
  */
 int rat_parse_info(const char *text, rat_info_t *info, rat_error_t *err);
+
+/**
+ * fill info from one section of a parsed file and check its fields.
+ * @param where the place for messages: ".RATINFO" or "index.conf [lua]".
+ * @return 0, or -1.
+ */
+int rat_info_from_conf(const conf_t *conf, const char *section, const char *where,
+                       rat_info_t *info, rat_error_t *err);
+
+/** a version: 1 to RAT_VERSION_MAX characters of 0-9 a-z A-Z . + ~ _ */
+bool rat_version_ok(const char *version);
+
+/** a text field: at most RAT_TEXT_MAX bytes, and no control characters */
+bool rat_text_ok(const char *text);
+
+/**
+ * a whole number of decimal digits only, at most max.
+ * @return 0, or -1.
+ */
+int rat_parse_number(const char *text, uint64_t max, uint64_t *out);
 
 /** sort entries by path */
 void rat_sort_entries(rat_entry_t *entries, int count);
@@ -213,3 +247,32 @@ void rat_owners_free(rat_owners_t *owners);
  * @return the first of them, or NULL.
  */
 const rat_owned_t *rat_owners_find(const rat_owners_t *owners, const char *path, int *count_out);
+
+/**
+ * check a detached signature: ECDSA P-256 over the SHA-256 of the data,
+ * in DER. one of the keys in <root>/etc/rat/keys must verify it.
+ * @return 0 when the signature is good, or -1.
+ */
+int rat_signature_check(const rat_t *rat, const void *data, size_t size, const void *signature,
+                        size_t signature_size, rat_error_t *err);
+
+/**
+ * read the text of index.conf and check every field. the signature must
+ * be checked before.
+ * @param arch the architecture that the index must be for.
+ * @return 0, or -1.
+ */
+int rat_index_parse(const char *text, const char *arch, rat_index_t *index, rat_error_t *err);
+
+/** release the strings of one package of an index */
+void rat_remote_clear(rat_remote_t *remote);
+
+/**
+ * download a URL into a file. only https and file URLs are used, and a
+ * redirect must go to https. on a failure the file is removed.
+ * @param max_size the largest file that is accepted.
+ * @param progress gets the progress (may be NULL).
+ * @return 0, or -1.
+ */
+int rat_download(const char *url, const char *path, uint64_t max_size, rat_progress_t progress,
+                 void *context, rat_error_t *err);

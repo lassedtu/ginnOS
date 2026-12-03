@@ -1,8 +1,9 @@
 # Make a package
 
-A port with a `package.conf` file becomes a rat package. `make packages`
-builds the ports and writes one package for each into
-`build/packages/` (i686) or `build/x86_64/packages/` (x86_64):
+A port with a `package.conf` file becomes a rat package, and its files
+are not in the image. `make packages` builds the ports and writes one
+package for each into `build/packages/` (i686) or
+`build/x86_64/packages/` (x86_64):
 
 ```
 make packages
@@ -54,5 +55,57 @@ package that it makes is one that rat installs:
 `mkpkg.py` makes the same bytes from the same files: it sorts the
 members, sets every time to 0 and every owner to root.
 
-A file that is also in the ginnOS image is a conflict. A port that
-becomes a package must not also install its files into the image.
+A file that is also in the ginnOS image is a conflict. The image build
+leaves out the files of every port that has a `package.conf`.
+
+## Publish the repository
+
+The repository of each architecture is the GitHub release
+`packages-i686` or `packages-x86_64` of the ginnOS repository. To publish
+the packages of an architecture:
+
+```
+make publish
+make publish ARCH=x86_64
+```
+
+`make publish` runs these steps, which also work one at a time:
+
+1. `make packages` makes the packages.
+2. `make repo` writes `index.conf` into the package folder with
+   `tools/rat/mkindex.py`, and signs it into `index.conf.sig` with
+   `tools/rat/sign.sh`.
+3. `tools/rat/publish.sh` uploads the packages, then the signature and
+   the index, with `gh release upload --clobber`. It makes the release if
+   it is not there, as a pre-release so that GitHub does not show it as
+   the latest ginnOS release, and deletes the `.rat` files of the release that are
+   not in the folder.
+
+The `sequence` of the index is the time in seconds when `mkindex.py`
+runs, so each new index has a larger one. rat refuses an index with a
+smaller sequence than the one it has. To give a sequence, run
+`make repo RAT_SEQUENCE=<number>`.
+
+## The signing key
+
+`sign.sh` signs with the private key in
+`~/.config/ginnos/rat-signing-key.pem`, or with the key in `RAT_KEY`. The
+image trusts the public keys in
+[`tools/ext2/rootfs/etc/rat/keys/`](https://github.com/lassedtu/ginnOS/tree/main/tools/ext2/rootfs/etc/rat/keys).
+
+- Do not put the private key in git or on a server. Keep a copy in a
+  safe place.
+- `tools/rat/newkey.sh <id>` makes a new key pair. It does not replace a
+  private key that is there. Commit the public key it writes.
+- A new key needs a new image: the images that exist only trust the old
+  key.
+
+For a test repository, sign with the test key of the host tests and add
+its public key to the image:
+
+```
+make repo RAT_KEY=src/lib/rat/test/keys/test-private.pem
+```
+
+The folder `build/packages/` is then a repository for a `file:///` URL in
+`/etc/rat/repos.conf` (see [Packages](../use/packages.md#which-packages-rat-trusts)).
