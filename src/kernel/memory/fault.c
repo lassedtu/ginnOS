@@ -10,6 +10,7 @@
 #include "kernel/klog/klog.h"
 #include "kernel/signal/signal.h"
 #include "kernel/usermode/usermode.h"
+#include "kernel/memory/tlb.h"
 
 
 /**
@@ -52,7 +53,9 @@ static bool break_cow(process_t *proc, const vma_t *area, uintptr_t page, phys_a
         return false;
     }
 
-    // this address space no longer uses the shared frame
+    // the other threads must stop reading the shared frame before this
+    // address space lets it go
+    tlb_shootdown_user(proc->space, page, page + PAGE_SIZE);
     pmm_free_page(old);
     return true;
 }
