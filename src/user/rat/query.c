@@ -12,6 +12,44 @@
 #include <string.h>
 #include <unistd.h>
 
+/**
+ * the mark of an installed package in rat list: '+' when the index has
+ * a newer version, '-' when the index does not have the package, else ' '.
+ */
+static char list_mark(const rat_index_t *index, const rat_info_t *info)
+{
+    if (!index)
+    {
+        return ' ';
+    }
+    const rat_remote_t *remote = rat_index_find(index, info->name);
+    if (!remote)
+    {
+        return '-';
+    }
+    return rat_version_compare(remote->info.version, remote->info.release, info->version,
+                               info->release) > 0
+               ? '+'
+               : ' ';
+}
+
+/** on a terminal, say what the marks of rat list mean */
+static void explain_marks(bool newer, bool gone)
+{
+    if (!isatty(1))
+    {
+        return;
+    }
+    if (newer)
+    {
+        printf("+ the repository has a newer version (rat upgrade installs it)\n");
+    }
+    if (gone)
+    {
+        printf("- the repository does not have this package\n");
+    }
+}
+
 int cmd_list(const options_t *options, int argc, char **argv)
 {
     (void)argv;
@@ -47,11 +85,25 @@ int cmd_list(const options_t *options, int argc, char **argv)
             n = snprintf(version, sizeof(version), "%s-%ld", infos[i].version, infos[i].release);
             version_width = n > version_width ? n : version_width;
         }
+        // without an index there are no marks, and that is not an error
+        rat_index_t index;
+        rat_error_t ignored;
+        bool have_index = rat_index_load(rat, &index, &ignored) == 0;
+        bool newer = false;
+        bool gone = false;
         for (int i = 0; i < count; i++)
         {
+            char mark = list_mark(have_index ? &index : NULL, &infos[i]);
+            newer = newer || mark == '+';
+            gone = gone || mark == '-';
             snprintf(version, sizeof(version), "%s-%ld", infos[i].version, infos[i].release);
-            printf("%-*s  %-*s  ", name_width, infos[i].name, version_width, version);
-            out_description(infos[i].description, name_width + version_width + 4);
+            printf("%c %-*s  %-*s  ", mark, name_width, infos[i].name, version_width, version);
+            out_description(infos[i].description, name_width + version_width + 6);
+        }
+        explain_marks(newer, gone);
+        if (have_index)
+        {
+            rat_index_free(&index);
         }
         if (count == 0 && isatty(1))
         {
