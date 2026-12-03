@@ -36,6 +36,15 @@ void scheduler_ready(process_t *proc);
 void scheduler_remove(process_t *proc);
 
 /**
+ * make a process that runs on another core enter the kernel now (a
+ * reschedule IPI), so that it acts on a new signal at once and not at the
+ * end of its time slice (Linux's kick_process). nothing is done for a
+ * process that does not run, or that runs on this core.
+ * @param proc the process.
+ */
+void scheduler_kick(process_t *proc);
+
+/**
  * the lock of the run queues, the state of each process and the list of
  * each wait queue. the innermost lock: take no other lock while it is
  * held. take it with spin_lock_irqsave() and release it with

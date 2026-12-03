@@ -302,6 +302,16 @@ void scheduler_remove_locked(process_t *proc)
     }
 }
 
+void scheduler_kick(process_t *proc)
+{
+    uint32_t flags = spin_lock_irqsave(&sched_lock);
+    if (proc->state == PROC_STATE_RUNNING && proc->cpu != cpu_current()->index)
+    {
+        arch_cpu_send_ipi(&cpus[proc->cpu], ARCH_IPI_RESCHEDULE);
+    }
+    scheduler_unlock(flags);
+}
+
 void scheduler_ready(process_t *proc)
 {
     if (!proc)

@@ -205,9 +205,11 @@ static void send_locked(process_t *proc, int sig)
         // set before wait_queue_interrupt takes sched_lock: a sleep that
         // starts later sees it (wait_queue_sleep_locked)
         state->pending |= SIG_BIT(sig);
-        if (signal_pending(proc))
+        if (signal_pending(proc) && !wait_queue_interrupt(proc))
         {
-            wait_queue_interrupt(proc);
+            // the thread can run on another core: it acts on the signal
+            // when it next returns to user mode
+            scheduler_kick(proc);
         }
     }
 }
