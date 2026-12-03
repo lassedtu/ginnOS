@@ -22,10 +22,21 @@
  *   runs on the boot stack until it starts a child); see
  *   scheduler_is_active().
  * - never sleep (mutex, wait queue) while holding a spinlock, except
- *   through wait_queue_block_locked() on that same lock. locks don't nest
- *   except heap_lock -> pmm_lock (heap growth).
- * - avoid spin_lock / spin_unlock: spin_unlock enables interrupts
- *   unconditionally, which is wrong whenever the caller had them masked.
+ *   through wait_queue_block_locked() on that same lock.
+ * - the lock order: a lock on the left can be held while the lock on its
+ *   right is taken, never the other way round. sched_lock is the
+ *   innermost: code that holds it takes no other lock.
+ *     a mutex -> any spinlock
+ *     signal_lock (signal.c) -> the process table lock -> sched_lock
+ *     the lock of a wait_queue_block_locked() caller -> sched_lock
+ *     a futex bucket lock -> sched_lock
+ *     the page lock of a user space (vma.h) -> pmm_lock
+ *     heap_lock -> pmm_lock (heap growth)
+ * - use spin_lock / spin_unlock only where interrupts are masked already
+ *   (an IRQ handler, or inside an irqsave lock). they do not change the
+ *   interrupt state.
+ * - "interrupts are masked" is not a lock: it stops only this core. data
+ *   that two cores can change needs a spinlock.
  * - lock assertions (KASSERT) are compiled out under NDEBUG; they only fire
  *   in `make debug` builds.
  */
