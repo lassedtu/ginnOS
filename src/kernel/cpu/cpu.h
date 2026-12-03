@@ -18,6 +18,7 @@
 #define CPU_MAX 64
 
 struct process;
+struct user_space;
 
 /** the data of one core */
 typedef struct cpu
@@ -31,6 +32,7 @@ typedef struct cpu
     uint32_t apic_id;         // the local APIC id of the core
     uintptr_t idle_stack;     // the bottom of the stack the core starts on (0: boot core)
     volatile bool online;     // set by the core when it has started
+    struct user_space *active_space;  // the user space whose page tables are loaded, or NULL
 } cpu_t;
 
 /** the offsets that the assembly uses (asm64/syscall.asm); cpu.c checks them */
