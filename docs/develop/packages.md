@@ -28,7 +28,7 @@ release = 1
 | --- | --- |
 | `description` | one line, at most 512 bytes |
 | `licence` | the licence of the program, at most 512 bytes |
-| `release` | a number from 1. Make it larger when the package changes and the version does not |
+| `release` | a number from 1. Make it larger when the package changes and the version does not, so that `rat upgrade` installs it |
 | `name` | the package name, if it is not the name of the port folder |
 | `arch` | `any` for a package with no machine code; else leave it out |
 
@@ -57,6 +57,15 @@ members, sets every time to 0 and every owner to root.
 
 A file that is also in the ginnOS image is a conflict. The image build
 leaves out the files of every port that has a `package.conf`.
+
+Files under `etc/` are settings files: rat keeps a person's changes to
+them at an upgrade and a remove (see
+[Packages](../use/packages.md#settings-files)). Put the files that a
+person can change there, and the other files elsewhere.
+
+`rat upgrade` orders versions as Debian does: `1.10` is after `1.9`, and
+`1.0~rc1` is before `1.0`. A new version must be later than the old one
+in this order, or rat does not see it as an upgrade.
 
 ## Publish the repository
 

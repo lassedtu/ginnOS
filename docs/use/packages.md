@@ -16,7 +16,7 @@ $ rat remove lua
 Removed lua 5.4.9-1.
 ```
 
-`update`, `install`, `remove` and `clean` need root. In the text session
+`update`, `install`, `upgrade`, `remove` and `clean` need root. In the text session
 the shell is root already; on the desktop, use `su`. The other commands
 work for every user.
 
@@ -36,11 +36,14 @@ work for every user.
 | --- | --- |
 | `rat update` | get the package index of the repository and check its signature |
 | `rat search [WORD]` | list the packages of the index whose name or description has the word; `*` marks an installed package |
-| `rat install NAME...` | download packages of the index, check them, and install them |
-| `rat install FILE.rat...` | install package files from the disk |
+| `rat install NAME...` | download packages of the index, check them, and install or upgrade them |
+| `rat install FILE.rat...` | install or upgrade with package files from the disk |
 | `rat install --force ...` | install, and replace files that no package owns |
+| `rat install --downgrade ...` | replace an installed package with an older version |
+| `rat upgrade [NAME...]` | upgrade the installed packages that the index has in a newer version; all of them without a name |
+| `rat upgrade -y ...` | upgrade without the question |
 | `rat remove NAME...` | remove installed packages |
-| `rat list` | list the installed packages, with version and description |
+| `rat list` | list the installed packages, with version and description; `+` marks a package with a newer version in the index, `-` one that the index does not have |
 | `rat info NAME` | show the details of a package, installed or in the index |
 | `rat info FILE.rat` | show the details of a package file, without installing it |
 | `rat files NAME` | list the folders, files and links of an installed package |
@@ -50,8 +53,56 @@ work for every user.
 | `rat --root DIR COMMAND` | work on the root file system in `DIR`, not on `/` |
 | `rat --help` | show the commands |
 
-rat exits with status 0 on success, 1 when a command fails or `verify`
-finds a difference, and 2 for a wrong command line.
+rat exits with status 0 on success, 1 when a command fails, `verify`
+finds a difference, or you answer no to `upgrade`, and 2 for a wrong
+command line.
+
+## Upgrades
+
+```
+$ rat update
+Updated the package index: 3 packages, 2026-12-20.
+$ rat upgrade
+1 package to upgrade:
+  lua  5.4.9-1 -> 5.4.9-2
+Download: 131.9 KiB.
+Continue? [y/N] y
+lua-5.4.9-2-x86_64.rat  100%  131.9 KiB of 131.9 KiB
+Upgraded lua 5.4.9-1 to 5.4.9-2.
+```
+
+`rat upgrade` asks before the change. When its input is not a terminal
+(a script), it needs `-y`. Each package is its own change: if one fails,
+the packages before it stay upgraded. A package that the repository does
+not have any more stays installed, and `rat list` marks it with `-`.
+
+`rat install lua` upgrades lua too. An older package file needs
+`--downgrade`:
+
+```
+$ rat install lua-5.4.9-1-x86_64.rat
+rat: cannot install lua: lua 5.4.9-2 is installed, which is newer than 5.4.9-1 (--downgrade installs the older version)
+```
+
+## Settings files
+
+The files of a package under `/etc` are settings files. rat keeps your
+changes to them:
+
+- When an upgrade changes a settings file that you changed, your file
+  stays and the new one goes next to it with `.ratnew` at the end.
+  Compare the two and merge what you need.
+- `rat remove` keeps a settings file that you changed. When you install
+  the package again, your file stays, and the new one goes to `.ratnew`.
+  `--force` replaces it.
+
+```
+$ rat upgrade -y
+rat: /etc/hello/hello.conf stays as it is; the new version is /etc/hello/hello.conf.ratnew
+Upgraded hello 1.0-1 to 2.0-1.
+```
+
+`rat verify` reports a settings file that stayed as changed.
 
 ## Which packages rat trusts
 
@@ -99,8 +150,10 @@ package when:
   package,
 - a file in the package is already on the disk and no package owns it.
   `--force` replaces such a file,
-- the same package, or another version of it, is installed. Remove the
-  old version first.
+- the same version of the package is installed, or a newer one (see
+  `--downgrade`),
+- a folder of the installed version is a file in the new one. Remove the
+  package first, then install the new version.
 
 ## Changed files
 
@@ -113,7 +166,8 @@ lua: /bin/lua: changed
 lua: /usr/share/doc/lua/COPYRIGHT: permissions 0700, not 0644
 ```
 
-`rat remove` removes a changed file too, and says so. A folder stays when
+`rat remove` removes a changed file too, and says so, but not a changed
+settings file. A folder stays when
 another package or the base system uses it, or when it has other files
 in it.
 
