@@ -288,9 +288,3 @@ void arch_fpu_clean(void *area);
  * make a state that came from user memory safe to load (a signal frame).
  */
 void arch_fpu_sanitize(void *area);
-
-/**
- * reload kernel data segment selectors.
- * used after returning from usermode to restore kernel segment state.
- */
-void arch_reload_segments(void);

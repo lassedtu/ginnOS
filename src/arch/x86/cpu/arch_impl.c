@@ -295,19 +295,6 @@ void arch_jump_to_usermode(uintptr_t entry, uintptr_t user_esp)
     __builtin_unreachable();
 }
 
-void arch_reload_segments(void)
-{
-    __asm__ volatile(
-        "mov %0, %%ax\n"
-        "mov %%ax, %%ds\n"
-        "mov %%ax, %%es\n"
-        "mov %%ax, %%fs\n"
-        "mov %%ax, %%gs\n"
-        :
-        : "i"(GDT_KERNEL_DATA)
-        : "eax");
-}
-
 uint64_t arch_cycle_count(void)
 {
     uint32_t low;
