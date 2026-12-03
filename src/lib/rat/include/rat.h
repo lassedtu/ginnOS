@@ -109,6 +109,13 @@ typedef struct
     char generated[11];    // the day the new index was made
 } rat_update_t;
 
+/** an installed package that the index has in a newer version */
+typedef struct
+{
+    rat_info_t installed;       // the installed version
+    const rat_remote_t *remote; // the newer version, in the index
+} rat_upgradable_t;
+
 /** an open root folder */
 typedef struct rat rat_t;
 
@@ -316,6 +323,19 @@ int rat_index_load(rat_t *rat, rat_index_t *index, rat_error_t *err);
  */
 int rat_install_name(rat_t *rat, const char *name, unsigned flags, rat_note_t note,
                      rat_progress_t progress, void *context, rat_error_t *err);
+
+/**
+ * the installed packages that the index has in a newer version, sorted
+ * by name. a package that is not in the index is not in the list.
+ * @param items_out gets an array to free with rat_upgradables_free; its
+ *        remote pointers point into the index, so free it first.
+ * @return 0, or -1.
+ */
+int rat_upgradable(rat_t *rat, const rat_index_t *index, rat_upgradable_t **items_out,
+                   int *count_out, rat_error_t *err);
+
+/** release an array from rat_upgradable. */
+void rat_upgradables_free(rat_upgradable_t *items, int count);
 
 /**
  * remove the downloaded files of the cache.

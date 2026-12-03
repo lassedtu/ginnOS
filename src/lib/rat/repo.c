@@ -455,6 +455,52 @@ int rat_install_name(rat_t *rat, const char *name, unsigned flags, rat_note_t no
     return result;
 }
 
+int rat_upgradable(rat_t *rat, const rat_index_t *index, rat_upgradable_t **items_out,
+                   int *count_out, rat_error_t *err)
+{
+    *items_out = NULL;
+    *count_out = 0;
+    rat_info_t *infos;
+    int count;
+    if (rat_list(rat, &infos, &count, err) != 0)
+    {
+        return -1;
+    }
+    rat_upgradable_t *items = calloc((size_t)(count ? count : 1), sizeof(*items));
+    if (!items)
+    {
+        rat_infos_free(infos, count);
+        return rat_fail(err, "out of memory");
+    }
+    int found = 0;
+    for (int i = 0; i < count; i++)
+    {
+        const rat_remote_t *remote = rat_index_find(index, infos[i].name);
+        if (remote && rat_version_compare(remote->info.version, remote->info.release,
+                                          infos[i].version, infos[i].release) > 0)
+        {
+            // the info moves into the list, so rat_infos_free must not free it
+            items[found].installed = infos[i];
+            items[found].remote = remote;
+            memset(&infos[i], 0, sizeof(infos[i]));
+            found++;
+        }
+    }
+    rat_infos_free(infos, count);
+    *items_out = items;
+    *count_out = found;
+    return 0;
+}
+
+void rat_upgradables_free(rat_upgradable_t *items, int count)
+{
+    for (int i = 0; items && i < count; i++)
+    {
+        rat_info_free(&items[i].installed);
+    }
+    free(items);
+}
+
 int rat_clean(rat_t *rat, uint64_t *freed_out, rat_error_t *err)
 {
     *freed_out = 0;
