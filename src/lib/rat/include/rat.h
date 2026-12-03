@@ -109,6 +109,13 @@ typedef struct
     char generated[11];    // the day the new index was made
 } rat_update_t;
 
+/** an installed package that the index has in a newer version */
+typedef struct
+{
+    rat_info_t installed;       // the installed version
+    const rat_remote_t *remote; // the newer version, in the index
+} rat_upgradable_t;
+
 /** an open root folder */
 typedef struct rat rat_t;
 
@@ -124,6 +131,9 @@ typedef void (*rat_progress_t)(void *context, const char *file, uint64_t done, u
 
 /** rat_install_file: replace files that exist and that no package owns */
 #define RAT_FORCE 0x1
+
+/** rat_install_file: replace an installed package with an older version */
+#define RAT_DOWNGRADE 0x2
 
 /**
  * open a root folder.
@@ -164,9 +174,11 @@ int rat_package_read(const char *path, const char *arch, rat_package_t *package,
 void rat_package_free(rat_package_t *package);
 
 /**
- * install a package file. the package must not be installed (upgrades
- * come later).
- * @param flags RAT_FORCE, or 0.
+ * install a package file. when an older version of the package is
+ * installed, upgrade it: the files of the old version that the new one
+ * does not have go, in the same change. the same version is refused.
+ * @param flags RAT_FORCE, RAT_DOWNGRADE (accept an older version than
+ *        the installed one), or 0.
  * @param note gets a line for each thing the person must know (may be NULL).
  * @return 0, or -1 with nothing changed.
  */
@@ -244,6 +256,16 @@ void rat_entries_free(rat_entry_t *entries, int count);
  */
 bool rat_name_ok(const char *name);
 
+/**
+ * compare two versions of a package: first the versions, with the rules
+ * of Debian (digit runs as numbers, '~' before everything), then the
+ * releases.
+ * @return -1 when a is older than b, 0 when they are the same, 1 when a
+ *         is newer.
+ */
+int rat_version_compare(const char *version_a, long release_a, const char *version_b,
+                        long release_b);
+
 /** release the memory of an index (not the struct itself). */
 void rat_index_free(rat_index_t *index);
 
@@ -288,10 +310,12 @@ int rat_update(rat_t *rat, rat_progress_t progress, void *context, rat_update_t 
 int rat_index_load(rat_t *rat, rat_index_t *index, rat_error_t *err);
 
 /**
- * install a package of the index: download it into the cache, check its
- * size and SHA-256 against the index, then install it as
+ * install or upgrade a package of the index: download it into the
+ * cache, check its size and SHA-256 against the index, then install it as
  * rat_install_file does. the file leaves the cache after the install.
- * @param flags RAT_FORCE, or 0.
+ * a package that has the version of the index is refused before the
+ * download.
+ * @param flags RAT_FORCE, RAT_DOWNGRADE, or 0.
  * @param note gets the notes of the install (may be NULL).
  * @param progress gets the progress of the download (may be NULL).
  * @param context goes to note and to progress.
@@ -299,6 +323,19 @@ int rat_index_load(rat_t *rat, rat_index_t *index, rat_error_t *err);
  */
 int rat_install_name(rat_t *rat, const char *name, unsigned flags, rat_note_t note,
                      rat_progress_t progress, void *context, rat_error_t *err);
+
+/**
+ * the installed packages that the index has in a newer version, sorted
+ * by name. a package that is not in the index is not in the list.
+ * @param items_out gets an array to free with rat_upgradables_free; its
+ *        remote pointers point into the index, so free it first.
+ * @return 0, or -1.
+ */
+int rat_upgradable(rat_t *rat, const rat_index_t *index, rat_upgradable_t **items_out,
+                   int *count_out, rat_error_t *err);
+
+/** release an array from rat_upgradable. */
+void rat_upgradables_free(rat_upgradable_t *items, int count);
 
 /**
  * remove the downloaded files of the cache.

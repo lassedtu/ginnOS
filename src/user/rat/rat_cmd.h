@@ -21,7 +21,9 @@
 typedef struct
 {
     const char *root; // "/" unless --root
-    bool force;       // install --force
+    bool force;       // install and upgrade --force
+    bool downgrade;   // install --downgrade
+    bool yes;         // upgrade -y: no question
 } options_t;
 
 /**
@@ -42,6 +44,7 @@ int cmd_verify(const options_t *options, int argc, char **argv);
 int cmd_update(const options_t *options, int argc, char **argv);
 int cmd_search(const options_t *options, int argc, char **argv);
 int cmd_clean(const options_t *options, int argc, char **argv);
+int cmd_upgrade(const options_t *options, int argc, char **argv);
 
 /** print "rat: <message>" on stderr (printf format) */
 void out_error(const char *format, ...) __attribute__((format(printf, 1, 2)));
@@ -49,7 +52,10 @@ void out_error(const char *format, ...) __attribute__((format(printf, 1, 2)));
 /** print "rat: warning: <message>" on stderr (printf format) */
 void out_warning(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
-/** a librat note callback: prints "rat: <text>" on stderr */
+/**
+ * a librat note callback: prints "rat: <text>" on stderr. the context is
+ * NULL, or the progress_t of a download, whose line is ended first.
+ */
 void out_note(void *context, const char *text);
 
 /** a size for a person: "980 B", "12.5 KiB", "3.2 MiB" */

@@ -491,3 +491,8 @@ void rat_sort_entries(rat_entry_t *entries, int count)
         qsort(entries, (size_t)count, sizeof(*entries), rat_compare_entries);
     }
 }
+
+bool rat_is_settings(const rat_entry_t *entry)
+{
+    return entry->type == RAT_ENTRY_FILE && strncmp(entry->path, "etc/", 4) == 0;
+}

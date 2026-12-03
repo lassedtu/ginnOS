@@ -1,12 +1,15 @@
 /**
  * @file change.c
- * @brief rat: the commands that change the installed packages, install
- *        and remove. they need root on a running system.
+ * @brief rat: the commands that change the installed packages, install,
+ *        upgrade and remove. they need root on a running system.
  */
 
 #include "rat_cmd.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 /** the warning for a root image in RAM */
 static void warn_if_in_ram(const rat_t *rat)
@@ -15,6 +18,40 @@ static void warn_if_in_ram(const rat_t *rat)
     {
         out_warning("the root file system is in RAM; this change is lost at the next boot");
     }
+}
+
+/** the librat flags of the options */
+static unsigned install_flags(const options_t *options)
+{
+    return (options->force ? RAT_FORCE : 0) | (options->downgrade ? RAT_DOWNGRADE : 0);
+}
+
+/**
+ * the installed version of a package, before a change.
+ * @return true if it is installed; then free old with rat_info_free.
+ */
+static bool installed_before(rat_t *rat, const char *name, rat_info_t *old)
+{
+    rat_error_t ignored;
+    return rat_info(rat, name, old, &ignored) == 0;
+}
+
+/**
+ * print what an install did: "Installed lua 5.4.9-1." or "Upgraded lua
+ * 5.4.9-1 to 5.4.9-2.", and the end of the line.
+ * @param old the version before, or NULL when there was none.
+ */
+static void print_done(const rat_info_t *old, const rat_info_t *info, const char *end)
+{
+    if (!old)
+    {
+        printf("Installed %s %s-%ld%s\n", info->name, info->version, info->release, end);
+        return;
+    }
+    bool newer = rat_version_compare(info->version, info->release, old->version,
+                                     old->release) > 0;
+    printf("%s %s %s-%ld to %s-%ld%s\n", newer ? "Upgraded" : "Downgraded", info->name,
+           old->version, old->release, info->version, info->release, end);
 }
 
 /** install a package file. @return the exit status */
@@ -28,39 +65,62 @@ static int install_file(rat_t *rat, const options_t *options, const char *path)
         out_error("%s", err.message);
         return EXIT_FAILED;
     }
+    rat_info_t old;
+    bool upgrade = installed_before(rat, package.info.name, &old);
     int status = EXIT_OK;
-    if (rat_install_file(rat, path, options->force ? RAT_FORCE : 0, out_note, NULL, &err) != 0)
+    if (rat_install_file(rat, path, install_flags(options), out_note, NULL, &err) != 0)
     {
         out_error("cannot install %s: %s", package.info.name, err.message);
         status = EXIT_FAILED;
     }
     else
     {
-        printf("Installed %s %s-%ld from a file that is not from the repository.\n",
-               package.info.name, package.info.version, package.info.release);
+        print_done(upgrade ? &old : NULL, &package.info,
+                   " from a file that is not from the repository.");
+    }
+    if (upgrade)
+    {
+        rat_info_free(&old);
     }
     rat_package_free(&package);
     return status;
 }
 
-/** install a package of the index by name. @return the exit status */
+/**
+ * install or upgrade a package of the index by name.
+ * @param err gets the reason of a failure, which is not printed.
+ * @return 0, or -1.
+ */
+static int install_name_quiet(rat_t *rat, const options_t *options, const rat_index_t *index,
+                              const char *name, rat_error_t *err)
+{
+    rat_info_t old;
+    bool upgrade = installed_before(rat, name, &old);
+    progress_t progress = {false};
+    int result = rat_install_name(rat, name, install_flags(options), out_note, out_progress,
+                                  &progress, err);
+    out_progress_end(&progress);
+    const rat_remote_t *remote = rat_index_find(index, name);
+    if (result == 0 && remote)
+    {
+        print_done(upgrade ? &old : NULL, &remote->info, ".");
+    }
+    if (upgrade)
+    {
+        rat_info_free(&old);
+    }
+    return result;
+}
+
+/** install or upgrade a package of the index by name. @return the exit status */
 static int install_name(rat_t *rat, const options_t *options, const rat_index_t *index,
                         const char *name)
 {
-    progress_t progress = {false};
     rat_error_t err;
-    int result = rat_install_name(rat, name, options->force ? RAT_FORCE : 0, out_note,
-                                  out_progress, &progress, &err);
-    out_progress_end(&progress);
-    if (result != 0)
+    if (install_name_quiet(rat, options, index, name, &err) != 0)
     {
         out_error("cannot install %s: %s", name, err.message);
         return EXIT_FAILED;
-    }
-    const rat_remote_t *remote = rat_index_find(index, name);
-    if (remote)
-    {
-        printf("Installed %s %s-%ld.\n", name, remote->info.version, remote->info.release);
     }
     return EXIT_OK;
 }
@@ -156,6 +216,224 @@ int cmd_remove(const options_t *options, int argc, char **argv)
         }
         rat_info_free(&info);
     }
+    rat_close(rat);
+    return status;
+}
+
+/**
+ * keep the packages of the list that have one of the names. a name that
+ * is not installed is an error; one that has no upgrade gets a line.
+ * @return the new count, or -1 after an error message (then the list
+ *         is as it was).
+ */
+static int keep_named(rat_t *rat, const rat_index_t *index, rat_upgradable_t *items, int count,
+                      int argc, char **argv)
+{
+    bool wanted[count > 0 ? count : 1];
+    memset(wanted, 0, sizeof(wanted));
+    for (int a = 0; a < argc; a++)
+    {
+        int found = -1;
+        for (int i = 0; i < count && found < 0; i++)
+        {
+            found = strcmp(items[i].installed.name, argv[a]) == 0 ? i : -1;
+        }
+        rat_info_t info;
+        rat_error_t err;
+        if (found >= 0)
+        {
+            wanted[found] = true;
+        }
+        else if (rat_info(rat, argv[a], &info, &err) != 0)
+        {
+            out_error("%s", err.message);
+            return -1;
+        }
+        else
+        {
+            if (rat_index_find(index, info.name))
+            {
+                printf("%s %s-%ld is the newest version.\n", info.name, info.version,
+                       info.release);
+            }
+            else
+            {
+                printf("%s %s-%ld stays: the repository does not have it.\n", info.name,
+                       info.version, info.release);
+            }
+            rat_info_free(&info);
+        }
+    }
+    int kept = 0;
+    for (int i = 0; i < count; i++)
+    {
+        if (wanted[i])
+        {
+            rat_upgradable_t moved = items[i];
+            items[i] = items[kept];
+            items[kept++] = moved;
+        }
+    }
+    for (int i = kept; i < count; i++)
+    {
+        rat_info_free(&items[i].installed);
+    }
+    return kept;
+}
+
+/** show the upgrades and their download size, and ask. @return true to go on */
+static bool confirm(const options_t *options, const rat_upgradable_t *items, int count)
+{
+    uint64_t download = 0;
+    int name_width = 4;
+    for (int i = 0; i < count; i++)
+    {
+        int n = (int)strlen(items[i].installed.name);
+        name_width = n > name_width ? n : name_width;
+        download += items[i].remote->size;
+    }
+    printf("%d %s to upgrade:\n", count, count == 1 ? "package" : "packages");
+    for (int i = 0; i < count; i++)
+    {
+        printf("  %-*s  %s-%ld -> %s-%ld\n", name_width, items[i].installed.name,
+               items[i].installed.version, items[i].installed.release,
+               items[i].remote->info.version, items[i].remote->info.release);
+    }
+    char size[32];
+    out_size(download, size, sizeof(size));
+    printf("Download: %s.\n", size);
+    if (options->yes)
+    {
+        return true;
+    }
+    printf("Continue? [y/N] ");
+    fflush(stdout);
+    char answer[16];
+    if (!fgets(answer, sizeof(answer), stdin))
+    {
+        printf("\n");
+        return false;
+    }
+    return strcmp(answer, "y\n") == 0 || strcmp(answer, "Y\n") == 0 ||
+           strcmp(answer, "yes\n") == 0;
+}
+
+/**
+ * upgrade the packages, each in its own change. a package that fails is
+ * tried again after the others, while that makes progress: a file can
+ * move from one package to another, and the package that drops it must
+ * go first.
+ * @return the number of packages that failed.
+ */
+static int upgrade_all(rat_t *rat, const options_t *options, const rat_index_t *index,
+                       const rat_upgradable_t *items, int count)
+{
+    bool done[count > 0 ? count : 1];
+    rat_error_t errors[count > 0 ? count : 1];
+    memset(done, 0, sizeof(done));
+    int left = count;
+    bool progress = true;
+    while (left > 0 && progress)
+    {
+        progress = false;
+        for (int i = 0; i < count; i++)
+        {
+            if (!done[i] &&
+                install_name_quiet(rat, options, index, items[i].installed.name, &errors[i]) == 0)
+            {
+                done[i] = true;
+                left--;
+                progress = true;
+            }
+        }
+    }
+    for (int i = 0; i < count; i++)
+    {
+        if (!done[i])
+        {
+            out_error("cannot upgrade %s: %s", items[i].installed.name, errors[i].message);
+        }
+    }
+    return left;
+}
+
+/**
+ * show the upgrades, ask, and do them.
+ * @param all true when the person gave no names.
+ * @return the exit status.
+ */
+static int run_upgrades(rat_t *rat, const options_t *options, const rat_index_t *index,
+                        const rat_upgradable_t *items, int count, bool all)
+{
+    if (count == 0)
+    {
+        if (all)
+        {
+            printf("All installed packages are the newest versions.\n");
+        }
+        return EXIT_OK;
+    }
+    if (!confirm(options, items, count))
+    {
+        printf("Nothing was changed.\n");
+        return EXIT_FAILED;
+    }
+    fflush(stdout); // the list comes before the notes of the changes, on stderr
+    warn_if_in_ram(rat);
+    return upgrade_all(rat, options, index, items, count) == 0 ? EXIT_OK : EXIT_FAILED;
+}
+
+int cmd_upgrade(const options_t *options, int argc, char **argv)
+{
+    if (!options->yes && !isatty(0))
+    {
+        out_error("upgrade: the input is not a terminal, so rat cannot ask; add -y");
+        return EXIT_USAGE;
+    }
+    if (!need_root(options, "upgrade"))
+    {
+        return EXIT_FAILED;
+    }
+    rat_t *rat = open_root(options, true);
+    if (!rat)
+    {
+        return EXIT_FAILED;
+    }
+    rat_index_t index;
+    rat_error_t err;
+    if (rat_index_load(rat, &index, &err) != 0)
+    {
+        out_error("%s", err.message);
+        rat_close(rat);
+        return EXIT_FAILED;
+    }
+    warn_if_index_old(&index);
+
+    int status = EXIT_OK;
+    rat_upgradable_t *items = NULL;
+    int count = 0;
+    if (rat_upgradable(rat, &index, &items, &count, &err) != 0)
+    {
+        out_error("%s", err.message);
+        status = EXIT_FAILED;
+    }
+    int kept = argc > 0 && status == EXIT_OK ? keep_named(rat, &index, items, count, argc, argv)
+                                             : count;
+    if (kept < 0)
+    {
+        status = EXIT_FAILED;
+    }
+    else
+    {
+        count = kept;
+    }
+
+    if (status == EXIT_OK)
+    {
+        status = run_upgrades(rat, options, &index, items, count, argc == 0);
+    }
+    rat_upgradables_free(items, count);
+    rat_index_free(&index);
     rat_close(rat);
     return status;
 }

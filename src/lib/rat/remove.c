@@ -5,7 +5,9 @@
  * the files and links of the package go, then its folders, the deepest
  * first, when they are empty and the base image and the other packages
  * do not use them. the record goes last, so an interrupted remove still
- * has a record until the transaction is done.
+ * has a record until the transaction is done. a settings file (under
+ * etc/) that the person changed stays, but the <path>.ratnew of a
+ * settings file goes: nothing uses it after the remove.
  */
 
 #include "internal.h"
@@ -16,19 +18,39 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/** true if a package other than name, or the base image, owns path */
-static bool used_by_other(const rat_owners_t *owners, const char *path, const char *name)
+rat_disk_t rat_disk_state(const rat_t *rat, const rat_entry_t *entry)
 {
-    int count;
-    const rat_owned_t *owned = rat_owners_find(owners, path, &count);
-    for (int i = 0; i < count; i++)
+    char *path = rat_path(rat, entry->path);
+    if (!path)
     {
-        if (!owned[i].owner || strcmp(owned[i].owner, name) != 0)
-        {
-            return true;
-        }
+        return RAT_DISK_CHANGED;
     }
-    return false;
+    struct stat st;
+    rat_disk_t state = RAT_DISK_CHANGED;
+    if (lstat(path, &st) != 0)
+    {
+        state = RAT_DISK_GONE;
+    }
+    else if (S_ISDIR(st.st_mode))
+    {
+        state = RAT_DISK_FOLDER;
+    }
+    else if (entry->type == RAT_ENTRY_LINK && S_ISLNK(st.st_mode))
+    {
+        char target[RAT_PATH_MAX + 1];
+        ssize_t n = readlink(path, target, sizeof(target) - 1);
+        target[n > 0 ? n : 0] = '\0';
+        state = n > 0 && strcmp(target, entry->target) == 0 ? RAT_DISK_SAME : RAT_DISK_CHANGED;
+    }
+    else if (entry->type == RAT_ENTRY_FILE && S_ISREG(st.st_mode))
+    {
+        uint8_t sha[32];
+        state = rat_sha256_file(path, sha, NULL) == 0 && memcmp(sha, entry->sha256, 32) == 0
+                    ? RAT_DISK_SAME
+                    : RAT_DISK_CHANGED;
+    }
+    free(path);
+    return state;
 }
 
 /**
@@ -38,34 +60,38 @@ static bool used_by_other(const rat_owners_t *owners, const char *path, const ch
  */
 static bool check_on_disk(rat_t *rat, const rat_entry_t *entry, rat_note_t note, void *context)
 {
-    char *path = rat_path(rat, entry->path);
-    if (!path)
+    switch (rat_disk_state(rat, entry))
     {
-        return true; // the remove operation reports a failure, if there is one
-    }
-    struct stat st;
-    bool remove = true;
-    if (lstat(path, &st) != 0)
-    {
-        remove = false; // it is gone already
-    }
-    else if (S_ISDIR(st.st_mode))
-    {
+    case RAT_DISK_GONE:
+        return false;
+    case RAT_DISK_FOLDER:
         rat_say(note, context, "/%s is now a folder, so it stays", entry->path);
-        remove = false;
-    }
-    else if (entry->type == RAT_ENTRY_FILE)
-    {
-        uint8_t sha[32];
-        if (!S_ISREG(st.st_mode) || rat_sha256_file(path, sha, NULL) != 0 ||
-            memcmp(sha, entry->sha256, sizeof(sha)) != 0)
+        return false;
+    case RAT_DISK_CHANGED:
+        if (rat_is_settings(entry))
         {
-            rat_say(note, context, "/%s was changed after the install; it is removed too",
-                    entry->path);
+            rat_say(note, context, "/%s was changed, so it stays", entry->path);
+            return false;
         }
+        rat_say(note, context, "/%s was changed after the install; it is removed too",
+                entry->path);
+        return true;
+    case RAT_DISK_SAME:
+        break;
     }
+    return true;
+}
+
+/** true if <path>.ratnew of a settings file is there and is not a folder */
+static bool has_ratnew(const rat_t *rat, const rat_entry_t *entry)
+{
+    char rel[RAT_PATH_MAX + sizeof(RAT_NEW_SUFFIX)];
+    snprintf(rel, sizeof(rel), "%s" RAT_NEW_SUFFIX, entry->path);
+    char *path = rat_path(rat, rel);
+    struct stat st;
+    bool there = path && lstat(path, &st) == 0 && !S_ISDIR(st.st_mode);
     free(path);
-    return remove;
+    return there;
 }
 
 int rat_remove(rat_t *rat, const char *name, rat_note_t note, void *context, rat_error_t *err)
@@ -100,12 +126,18 @@ int rat_remove(rat_t *rat, const char *name, rat_note_t note, void *context, rat
             rat_fail(err, "out of memory");
             goto done;
         }
+        if (rat_is_settings(entry) && has_ratnew(rat, entry) &&
+            rat_txn_add(&txn, "remove %s%s", entry->path, RAT_NEW_SUFFIX) != 0)
+        {
+            rat_fail(err, "out of memory");
+            goto done;
+        }
     }
     // sorted by path, so from the end a folder comes after what is in it
     for (int i = count - 1; i >= 0; i--)
     {
         const rat_entry_t *entry = &entries[i];
-        if (entry->type == RAT_ENTRY_DIR && !used_by_other(&owners, entry->path, name) &&
+        if (entry->type == RAT_ENTRY_DIR && !rat_owned_by_other(&owners, entry->path, name) &&
             rat_txn_add(&txn, "rmdir %s", entry->path) != 0)
         {
             rat_fail(err, "out of memory");

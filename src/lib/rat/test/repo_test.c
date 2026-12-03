@@ -274,9 +274,93 @@ static void test_cache(void)
     rat_close(rat);
 }
 
+/** the installed version of a package of the test root, or "" */
+static void installed_version(const char *name, char out[RAT_VERSION_MAX + 1])
+{
+    rat_error_t err;
+    rat_t *rat = rat_open(at("root"), false, &err);
+    rat_info_t info;
+    out[0] = '\0';
+    if (rat && rat_info(rat, name, &info, &err) == 0)
+    {
+        snprintf(out, RAT_VERSION_MAX + 1, "%s", info.version);
+        rat_info_free(&info);
+    }
+    rat_close(rat);
+}
+
+/** the packages that rat_upgradable gives, as "name old new;" */
+static void upgradable_text(char *out, size_t size)
+{
+    rat_error_t err;
+    rat_t *rat = rat_open(at("root"), false, &err);
+    rat_index_t index;
+    out[0] = '\0';
+    if (!rat || rat_index_load(rat, &index, &err) != 0)
+    {
+        rat_close(rat);
+        snprintf(out, size, "error");
+        return;
+    }
+    rat_upgradable_t *items;
+    int count;
+    if (rat_upgradable(rat, &index, &items, &count, &err) == 0)
+    {
+        size_t used = 0;
+        for (int i = 0; i < count && used < size; i++)
+        {
+            used += (size_t)snprintf(out + used, size - used, "%s %s %s;",
+                                     items[i].installed.name, items[i].installed.version,
+                                     items[i].remote->info.version);
+        }
+        rat_upgradables_free(items, count);
+    }
+    rat_index_free(&index);
+    rat_close(rat);
+}
+
+static void test_upgrade_by_name(void)
+{
+    static const repo_package_t first[] = {{"alpha", "1.0"}, {"beta", "1.0"}};
+    static const repo_package_t second[] = {{"alpha", "2.0"}, {"beta", "1.0"}, {"gamma", "1.0"}};
+    static const repo_package_t third[] = {{"alpha", "1.5"}};
+    make_repo(10, first, 2);
+    new_repo_root();
+    rat_error_t err;
+    rat_update_t result;
+    char text[256];
+    char version[RAT_VERSION_MAX + 1];
+    CHECK(update(&result, &err) == 0);
+    CHECK(install_name("alpha", &err) == 0 && install_name("beta", &err) == 0);
+    upgradable_text(text, sizeof(text));
+    CHECK(same(text, ""));
+
+    make_repo(11, second, 3);
+    CHECK(update(&result, &err) == 0);
+    upgradable_text(text, sizeof(text));
+    CHECK(same(text, "alpha 1.0 2.0;"));
+    CHECK(install_name("alpha", &err) == 0);
+    installed_version("alpha", version);
+    CHECK(same(version, "2.0") && !exists(at("root/" RAT_DB_DIR "/cache/alpha-2.0-1-any.rat")));
+    CHECK(install_name("beta", &err) == -1 && contains(err.message, "already installed"));
+    upgradable_text(text, sizeof(text));
+    CHECK(same(text, ""));
+
+    // an older version in the index, and a package that is gone from it
+    make_repo(12, third, 1);
+    CHECK(update(&result, &err) == 0);
+    CHECK(install_name("alpha", &err) == -1 &&
+          contains(err.message, "newer than 1.5-1 in the repository"));
+    upgradable_text(text, sizeof(text));
+    CHECK(same(text, ""));
+    installed_version("beta", version);
+    CHECK(same(version, "1.0"));
+}
+
 void test_repository(void)
 {
     test_update_and_install();
+    test_upgrade_by_name();
     test_bad_repository();
     test_cache();
 }

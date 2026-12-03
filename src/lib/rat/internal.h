@@ -249,6 +249,30 @@ void rat_owners_free(rat_owners_t *owners);
 const rat_owned_t *rat_owners_find(const rat_owners_t *owners, const char *path, int *count_out);
 
 /**
+ * true if a path of a package is a settings file: a file under etc/. a
+ * settings file that the person changed stays at an upgrade or a remove.
+ */
+bool rat_is_settings(const rat_entry_t *entry);
+
+/** the end of the name that a new settings file gets when the person changed the old one */
+#define RAT_NEW_SUFFIX ".ratnew"
+
+/** true if the base image, or a package other than name, owns path */
+bool rat_owned_by_other(const rat_owners_t *owners, const char *path, const char *name);
+
+/** what is on the disk at the path of a file or link of an installed package */
+typedef enum
+{
+    RAT_DISK_GONE,    // nothing is there
+    RAT_DISK_SAME,    // the file or link of the record
+    RAT_DISK_CHANGED, // other data, another link target, or another type
+    RAT_DISK_FOLDER,  // a folder, which rat never removes as a file
+} rat_disk_t;
+
+/** compare a file or link of a record with the disk */
+rat_disk_t rat_disk_state(const rat_t *rat, const rat_entry_t *entry);
+
+/**
  * check a detached signature: ECDSA P-256 over the SHA-256 of the data,
  * in DER. one of the keys in <root>/etc/rat/keys must verify it.
  * @return 0 when the signature is good, or -1.

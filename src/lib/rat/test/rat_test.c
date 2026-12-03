@@ -316,12 +316,12 @@ static void test_install_and_queries(void)
     rat_info_t info;
     CHECK(rat_info(rat, "other", &info, &err) == -1 && contains(err.message, "not installed"));
 
-    // the same package again, and another version
+    // the same package again, and an older version (upgrade_test.c has the rest)
     CHECK(install(rat, at("demo.rat"), 0, NULL, &err) == -1 &&
           contains(err.message, "already installed"));
-    make_demo(at("demo2.rat"), "demo", "2.0");
-    CHECK(install(rat, at("demo2.rat"), 0, NULL, &err) == -1 &&
-          contains(err.message, "remove it first"));
+    make_demo(at("demo0.rat"), "demo", "0.9");
+    CHECK(install(rat, at("demo0.rat"), 0, NULL, &err) == -1 &&
+          contains(err.message, "--downgrade"));
     CHECK(!exists(at("root/" RAT_DB_DIR "/stage")));
     rat_close(rat);
 }
@@ -602,5 +602,7 @@ int main(void)
     test_signatures();
     test_index();
     test_repository();
+    test_versions();
+    test_upgrades();
     return hosttest_done("rat");
 }

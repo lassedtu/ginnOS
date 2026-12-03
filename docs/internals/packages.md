@@ -15,12 +15,13 @@ librat uses zlib, mbedTLS and libcurl from their ports. Without them
 | --- | --- |
 | `archive.c` | reads and checks a package file |
 | `info.c` | the fields of `.RATINFO` and of the index, names and versions |
+| `version.c` | the order of versions |
 | `db.c`, `query.c` | the database and the queries |
 | `install.c`, `remove.c`, `txn.c` | the changes and their transactions |
 | `index.c` | reads and checks `index.conf` |
 | `signature.c` | checks `index.conf.sig` with the keys in `/etc/rat/keys` |
 | `download.c` | downloads with libcurl |
-| `repo.c` | update, install by name, the cache |
+| `repo.c` | update, install by name, the packages that have upgrades, the cache |
 
 ## The package file
 
@@ -74,6 +75,20 @@ The lua package has no link; the third line shows the form of one.
 A package can share a folder with the base system and with other
 packages. It cannot share a file or a link.
 
+## Versions
+
+`rat_version_compare` orders two versions with the rules of Debian, then
+by `release`. A version is a series of parts: a run of characters that
+are not digits, then a run of digits. The parts compare from the left.
+Digit runs compare as numbers, so `1.10` is after `1.9` and `1.01` is
+the same as `1.1`. In the other runs, `~` is before everything, also the
+end of the version; the end is before letters, and letters are before
+the other characters:
+
+```
+1.0~rc1 < 1.0 < 1.0a < 1.0+ < 1.0.1 < 1.10
+```
+
 ## Install and remove
 
 An install has two steps:
@@ -88,6 +103,54 @@ An install has two steps:
 A remove is only a transaction: it removes the files and links, then each
 folder that is empty and that no other package and not the base system
 uses (the deepest first), then the record.
+
+### Upgrades
+
+An install of a package that is installed is an upgrade, in one
+transaction. The same version is refused, and an older one needs
+`RAT_DOWNGRADE` (`--downgrade`). The prepare step checks the paths as
+for an install, but a path of the old version is not a conflict. The
+transaction then:
+
+1. removes the files and links of the old version that the new one does
+   not have, or has as a folder,
+2. removes the folders of the old version that the new one does not
+   have, when they are empty and nothing else uses them,
+3. makes the new folders and moves the files and links into place. A
+   rename replaces a file of the old version,
+4. replaces the record.
+
+A folder of the old version that is a file in the new one is refused: the
+folder can have other files in it. `record` removes the old record and
+renames `stage/record` in one operation, and while `stage/record` is
+there, the operation is not done. A `remove` that runs again and finds a
+folder, or an `rmdir` that finds a file, counts as done, because an
+upgrade can put a folder where a file was.
+
+`rat upgrade` uses `rat_upgradable`, which gives each installed package
+that the index has in a newer version. Each package is its own
+transaction: when one fails, the others that are done stay done. A
+package that fails is tried again after the others, while that makes
+progress, so a file can move from one package to another.
+
+### Settings files
+
+A file under `etc/` is a settings file. librat compares it with the
+SHA-256 of the record before a change:
+
+| Case | Result |
+| --- | --- |
+| upgrade, the file is not changed | the new file replaces it |
+| upgrade, the file is changed and the new version has the old data | the changed file stays |
+| upgrade, the file is changed and the new version has other data | the changed file stays; the new one goes to `<path>.ratnew` |
+| upgrade, the new version does not have the file and it is changed | it stays |
+| remove, the file is changed | it stays; its `<path>.ratnew` is removed |
+| install, the file is on the disk and no package owns it | it stays; the new one goes to `<path>.ratnew` (`--force` replaces it) |
+
+A file on the disk with the data of the new version is used as it is. A
+`<path>.ratnew` that is a folder stops the change before it starts. The
+record has the SHA-256 of the new version, so `rat verify` reports a
+settings file that stayed.
 
 ## Transactions
 
@@ -196,12 +259,15 @@ libcurl checks the server certificate with
 `make host-test` runs `src/lib/rat/test/`. It makes packages with its own
 tar writer (`tarball.c`), installs them into a folder on the host, and
 checks the refused packages, the queries, `verify`, conflicts, remove,
-the lock and the interrupted changes.
+the lock and the interrupted changes. `version_test.c` has a table of
+version pairs. `upgrade_test.c` upgrades and downgrades a package whose
+files, links and folders change, stops the upgrade after each operation,
+and checks the settings files.
 
 The repository tests sign indexes with the test key
 `test/keys/test-private.pem` (with `signer.c`) and serve them from a
 `file://` folder. They check a good update and install, a changed index,
-a changed package, an older index, a damaged saved index, and a name that
-is not in the index. The tests build mbedTLS for the host from the source
+a changed package, an older index, a damaged saved index, a name that is
+not in the index, and an upgrade by name. The tests build mbedTLS for the host from the source
 that the mbedtls port fetched, in `build/host-test/mbedtls`, and use the
 libcurl of the host.
