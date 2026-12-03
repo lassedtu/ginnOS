@@ -1,5 +1,6 @@
 #include "kernel/sync/atomic.h"
 #include "user_space.h"
+#include "kernel/assert.h"
 #include "kernel/memory/heap.h"
 #include "kernel/process/process.h"
 #include "common/memory.h"
@@ -36,16 +37,9 @@ void user_space_put(user_space_t *space)
     {
         return;
     }
-    // masked: this core must not switch to the current process's space
-    // while it is freed
-    uint32_t flags = arch_irq_save();
     bool last = atomic_dec_and_test(&space->users);
-    if (last && cpu_current()->active_space == space)
-    {
-        // the kernel stacks are in the kernel half, so they stay mapped
-        user_space_activate(NULL);
-    }
-    arch_irq_restore(flags);
+    KASSERT(!last || cpu_current()->active_space != space,
+            "the last user_space_put of a loaded space");
     if (last)
     {
         arch_destroy_address_space(space->page_directory);

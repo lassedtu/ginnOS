@@ -300,10 +300,19 @@ void process_release_resources(process_t *proc)
     free_argv(proc->argv);
     proc->argv = NULL;
 
-    // let go of the user memory; the last user frees it (a process that
-    // frees its own moves to the kernel's page tables first)
-    user_space_put(proc->space);
+    // let go of the user memory; the last user frees it. a process that
+    // lets go of its own moves to the kernel's page tables first: another
+    // thread on another core can free the space at once. masked, so a
+    // switch back to the process does not load the space again
+    user_space_t *space = proc->space;
+    uint32_t flags = arch_irq_save();
     proc->space = NULL;
+    if (proc == process_current() && cpu_current()->active_space == space)
+    {
+        user_space_activate(NULL);
+    }
+    arch_irq_restore(flags);
+    user_space_put(space);
 
     fs_context_put(proc->fs);
     proc->fs = NULL;
