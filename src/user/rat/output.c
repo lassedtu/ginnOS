@@ -35,7 +35,10 @@ void out_warning(const char *format, ...)
 
 void out_note(void *context, const char *text)
 {
-    (void)context;
+    if (context)
+    {
+        out_progress_end(context); // the note goes on a line of its own
+    }
     fprintf(stderr, "rat: %s\n", text);
 }
 
