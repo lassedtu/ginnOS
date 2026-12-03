@@ -256,6 +256,7 @@ static void test_settings(void)
     CHECK(has_text(at("root/etc/conf/main.conf"), "mine\n"));
     CHECK(has_text(at("root/etc/conf/same.conf"), "mine s\n"));
     CHECK(!exists(at("root/etc/conf/plain.conf")));
+    CHECK(!exists(at("root/etc/conf/main.conf.ratnew")));
     CHECK(exists(at("root/etc/passwd")));
 
     // an install again keeps the settings files that the remove kept
@@ -269,6 +270,8 @@ static void test_settings(void)
 
     // --force replaces them
     CHECK(rat_remove(rat, "conf", NULL, NULL, &err) == 0);
+    CHECK(!exists(at("root/etc/conf/main.conf.ratnew")));
+    CHECK(!exists(at("root/etc/conf/same.conf.ratnew")));
     CHECK(install(rat, at("conf2.rat"), RAT_FORCE, NULL, &err) == 0);
     CHECK(has_text(at("root/etc/conf/main.conf"), "a=2\n"));
     rat_close(rat);

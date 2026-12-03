@@ -92,9 +92,9 @@ changes to them:
 - When an upgrade changes a settings file that you changed, your file
   stays and the new one goes next to it with `.ratnew` at the end.
   Compare the two and merge what you need.
-- `rat remove` keeps a settings file that you changed. When you install
-  the package again, your file stays, and the new one goes to `.ratnew`.
-  `--force` replaces it.
+- `rat remove` keeps a settings file that you changed, and removes its
+  `.ratnew` file. When you install the package again, your file stays,
+  and the new one goes to `.ratnew`. `--force` replaces it.
 
 ```
 $ rat upgrade -y

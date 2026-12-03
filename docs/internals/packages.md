@@ -144,7 +144,7 @@ SHA-256 of the record before a change:
 | upgrade, the file is changed and the new version has the old data | the changed file stays |
 | upgrade, the file is changed and the new version has other data | the changed file stays; the new one goes to `<path>.ratnew` |
 | upgrade, the new version does not have the file and it is changed | it stays |
-| remove, the file is changed | it stays |
+| remove, the file is changed | it stays; its `<path>.ratnew` is removed |
 | install, the file is on the disk and no package owns it | it stays; the new one goes to `<path>.ratnew` (`--force` replaces it) |
 
 A file on the disk with the data of the new version is used as it is. A

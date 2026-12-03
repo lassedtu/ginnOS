@@ -6,7 +6,8 @@
  * first, when they are empty and the base image and the other packages
  * do not use them. the record goes last, so an interrupted remove still
  * has a record until the transaction is done. a settings file (under
- * etc/) that the person changed stays.
+ * etc/) that the person changed stays, but the <path>.ratnew of a
+ * settings file goes: nothing uses it after the remove.
  */
 
 #include "internal.h"
@@ -81,6 +82,18 @@ static bool check_on_disk(rat_t *rat, const rat_entry_t *entry, rat_note_t note,
     return true;
 }
 
+/** true if <path>.ratnew of a settings file is there and is not a folder */
+static bool has_ratnew(const rat_t *rat, const rat_entry_t *entry)
+{
+    char rel[RAT_PATH_MAX + sizeof(RAT_NEW_SUFFIX)];
+    snprintf(rel, sizeof(rel), "%s" RAT_NEW_SUFFIX, entry->path);
+    char *path = rat_path(rat, rel);
+    struct stat st;
+    bool there = path && lstat(path, &st) == 0 && !S_ISDIR(st.st_mode);
+    free(path);
+    return there;
+}
+
 int rat_remove(rat_t *rat, const char *name, rat_note_t note, void *context, rat_error_t *err)
 {
     if (!rat->writable)
@@ -109,6 +122,12 @@ int rat_remove(rat_t *rat, const char *name, rat_note_t note, void *context, rat
         const rat_entry_t *entry = &entries[i];
         if (entry->type != RAT_ENTRY_DIR && check_on_disk(rat, entry, note, context) &&
             rat_txn_add(&txn, "remove %s", entry->path) != 0)
+        {
+            rat_fail(err, "out of memory");
+            goto done;
+        }
+        if (rat_is_settings(entry) && has_ratnew(rat, entry) &&
+            rat_txn_add(&txn, "remove %s%s", entry->path, RAT_NEW_SUFFIX) != 0)
         {
             rat_fail(err, "out of memory");
             goto done;
