@@ -17,6 +17,7 @@
  *  48–127  Device vectors (MSI and MSI-X), allocated by arch_msi_alloc()
  *          in msi.c
  *  128     The syscall gate (int 0x80), syscall_dispatch.c
+ *  236     The local APIC timer of the other cores (LOCAL_TIMER_VECTOR), apic.c
  *  255     The local APIC spurious vector, apic.c
  *  others  Unassigned    , any new subsystem claiming a vector in this range
  *          MUST call isr_register_handler() before that vector can fire.

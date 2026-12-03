@@ -7,7 +7,9 @@
  * a register, IOWIN reads or writes it. its redirection table has one
  * 64-bit entry per global system interrupt (GSI).
  *
- * uniprocessor: the kernel uses the local APIC of the CPU it boots on.
+ * the boot core routes the I/O APIC interrupts to itself. each other core
+ * sets up its own local APIC when it starts (apic_init_ap), with a timer
+ * on LOCAL_TIMER_VECTOR at the rate the boot core measured.
  */
 
 #include "apic.h"
@@ -26,6 +28,8 @@
 #define LAPIC_TPR         0x080
 #define LAPIC_EOI         0x0B0
 #define LAPIC_SVR         0x0F0
+#define LAPIC_ICR_LOW     0x300
+#define LAPIC_ICR_HIGH    0x310
 #define LAPIC_LVT_TIMER   0x320
 #define LAPIC_LVT_LINT0   0x350
 #define LAPIC_LVT_LINT1   0x360
@@ -40,6 +44,14 @@
 #define LVT_DELIVERY_EXTINT 0x700u
 #define LVT_DELIVERY_NMI  0x400u
 #define TIMER_DIVIDE_16   0x3u
+
+// interrupt command register (ICR) bits
+#define ICR_INIT          0x500u
+#define ICR_STARTUP       0x600u
+#define ICR_PENDING       0x1000u // delivery status: the IPI is not sent yet
+#define ICR_ASSERT        0x4000u
+#define ICR_LEVEL         0x8000u
+#define ICR_SEND_SPINS    1000000u
 
 #define SPURIOUS_VECTOR 0xFF
 
@@ -65,6 +77,10 @@ static volatile uint32_t *lapic;
 static uint8_t lapic_id_value;
 static bool active;
 static bool timer_on_lapic; // IRQ 0 comes from the local APIC timer
+
+// the initial count of the periodic timer (0: the timer is not used); the
+// other cores use the value the boot core measured
+static uint32_t timer_initial_count;
 
 typedef struct
 {
@@ -135,6 +151,17 @@ static bool cpu_has_apic(void)
 static void spurious_handler(struct registers *regs)
 {
     (void)regs;
+}
+
+/**
+ * the timer of a core other than the boot core. it does not count the
+ * system time: the timer of the boot core does that on IRQ 0. for now it
+ * only wakes the core from its idle loop.
+ */
+static void local_timer_handler(struct registers *regs)
+{
+    (void)regs;
+    apic_eoi();
 }
 
 /**
@@ -213,9 +240,10 @@ static bool start_timer(uint32_t timer_hz)
         return false;
     }
 
+    timer_initial_count = per_second / timer_hz;
     lapic_write(LAPIC_TIMER_DIV, TIMER_DIVIDE_16);
     lapic_write(LAPIC_LVT_TIMER, LVT_TIMER_PERIODIC | (PIC_REMAP_OFFSET + 0));
-    lapic_write(LAPIC_TIMER_INIT, per_second / timer_hz);
+    lapic_write(LAPIC_TIMER_INIT, timer_initial_count);
     KLOG_INFO("apic: timer %u ticks per second (divide 16), %u Hz", per_second, timer_hz);
     return true;
 }
@@ -332,6 +360,10 @@ bool apic_init(uint32_t timer_hz)
     active = true;
 
     timer_on_lapic = start_timer(timer_hz);
+    if (timer_on_lapic)
+    {
+        isr_register_handler(LOCAL_TIMER_VECTOR, local_timer_handler);
+    }
 
     // the lines the IRQ layer enabled under the 8259 are enabled again here
     for (uint32_t irq = 0; irq < 16; irq++)
@@ -391,4 +423,60 @@ void apic_set_irq_level(uint32_t irq)
     ioapic_t *ioapic = isa_routes[irq].ioapic;
     uint32_t reg = IOAPIC_REDTBL + isa_routes[irq].index * 2;
     ioapic_write(ioapic, reg, ioapic_read(ioapic, reg) | REDIR_LEVEL);
+}
+
+void apic_init_ap(void)
+{
+    uint64_t base = read_msr(MSR_APIC_BASE);
+    if (!(base & APIC_BASE_ENABLE))
+    {
+        write_msr(MSR_APIC_BASE, base | APIC_BASE_ENABLE);
+    }
+
+    // the same address on each core reaches the local APIC of that core
+    lapic_write(LAPIC_TPR, 0);
+    lapic_write(LAPIC_SVR, LAPIC_SVR_ENABLE | SPURIOUS_VECTOR);
+    lapic_write(LAPIC_LVT_LINT0, LVT_MASKED);
+    lapic_write(LAPIC_LVT_LINT1, LVT_MASKED);
+    lapic_write(LAPIC_LVT_ERROR, LVT_MASKED);
+
+    if (timer_initial_count != 0)
+    {
+        lapic_write(LAPIC_TIMER_DIV, TIMER_DIVIDE_16);
+        lapic_write(LAPIC_LVT_TIMER, LVT_TIMER_PERIODIC | LOCAL_TIMER_VECTOR);
+        lapic_write(LAPIC_TIMER_INIT, timer_initial_count);
+    }
+}
+
+/**
+ * send an IPI and wait until the local APIC has sent it.
+ * @return false if it stays pending.
+ */
+static bool send_ipi(uint8_t target, uint32_t command)
+{
+    lapic_write(LAPIC_ICR_HIGH, (uint32_t)target << 24);
+    lapic_write(LAPIC_ICR_LOW, command);
+    for (uint32_t spin = 0; spin < ICR_SEND_SPINS; spin++)
+    {
+        if (!(lapic_read(LAPIC_ICR_LOW) & ICR_PENDING))
+        {
+            return true;
+        }
+        __asm__ volatile("pause");
+    }
+    return false;
+}
+
+bool apic_send_init(uint8_t target)
+{
+    // assert, then deassert: the older APICs need the deassert, the newer
+    // ones ignore it (Intel SDM vol 3, 8.4.4.1)
+    bool asserted = send_ipi(target, ICR_INIT | ICR_LEVEL | ICR_ASSERT);
+    bool deasserted = send_ipi(target, ICR_INIT | ICR_LEVEL);
+    return asserted && deasserted;
+}
+
+bool apic_send_startup(uint8_t target, uint32_t page_address)
+{
+    return send_ipi(target, ICR_STARTUP | (page_address >> 12));
 }

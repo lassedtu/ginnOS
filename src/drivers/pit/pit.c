@@ -13,9 +13,21 @@
 enum
 {
     PIT_CHANNEL0_DATA = 0x40,     // channel 0 data port
+    PIT_CHANNEL2_DATA = 0x42,     // channel 2 data port
     PIT_COMMAND = 0x43,           // command port
     PIT_INPUT_FREQUENCY = 1193182 // input frequency of the PIT in Hz
 };
+
+// port 0x61: bit 0 is the gate of channel 2, bit 1 the speaker, bit 5 the
+// output of channel 2
+#define PORT_61         0x61
+#define GATE2           0x01u
+#define SPEAKER         0x02u
+#define OUT2            0x20u
+#define CHANNEL2_MODE0  0xB0u // channel 2, low then high byte, mode 0
+
+// a 16-bit count lasts at most 54 ms; a longer delay is done in parts
+#define DELAY_PART_US 50000u
 
 enum
 {
@@ -89,4 +101,37 @@ uint64_t pit_get_ticks(void)
     // a plain 64-bit load is two 32-bit loads on i686, and a tick between
     // them would tear the value: one atomic load (cmpxchg8b) cannot
     return atomic_read64(&ticks);
+}
+
+void pit_delay_us(uint32_t us)
+{
+    while (us > 0)
+    {
+        uint32_t part = us > DELAY_PART_US ? DELAY_PART_US : us;
+        // 1193 counts per ms (the input is 1.193182 MHz); a 32-bit product,
+        // because i686 has no 64-bit division in the kernel
+        uint32_t count = part * (PIT_INPUT_FREQUENCY / 1000u) / 1000u;
+        if (count == 0)
+        {
+            count = 1;
+        }
+
+        // gate off and speaker off while the count is loaded
+        uint8_t port61 = io_inb(PORT_61);
+        io_outb(PORT_61, (uint8_t)(port61 & ~(GATE2 | SPEAKER)));
+
+        // in mode 0 the output goes low when the mode is set and high when
+        // the count gets to 0
+        io_outb(PIT_COMMAND, CHANNEL2_MODE0);
+        io_outb(PIT_CHANNEL2_DATA, (uint8_t)(count & 0xFF));
+        io_outb(PIT_CHANNEL2_DATA, (uint8_t)(count >> 8));
+        io_outb(PORT_61, (uint8_t)((port61 & ~SPEAKER) | GATE2));
+
+        while (!(io_inb(PORT_61) & OUT2))
+        {
+            __asm__ volatile("pause");
+        }
+        io_outb(PORT_61, (uint8_t)(port61 & ~(GATE2 | SPEAKER)));
+        us -= part;
+    }
 }

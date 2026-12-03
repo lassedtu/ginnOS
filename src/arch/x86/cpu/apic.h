@@ -13,6 +13,9 @@
 
 #include "common/stdint.h"
 
+/** the vector of the local APIC timer on the cores other than the boot core (as in Linux) */
+#define LOCAL_TIMER_VECTOR 0xEC
+
 /**
  * change from the 8259 PICs to the APICs. call with interrupts off, after
  * acpi_init (it needs the MADT) and mmio_init.
@@ -37,7 +40,8 @@ void apic_eoi(void);
 void apic_set_irq_masked(uint32_t irq, bool masked);
 
 /**
- * the id of the local APIC, for the destination of MSI messages.
+ * the id of the local APIC of the boot core, for the destination of MSI
+ * messages and the I/O APIC entries.
  */
 uint8_t apic_id(void);
 
@@ -46,3 +50,27 @@ uint8_t apic_id(void);
  * line routed to it). the polarity stays as the MADT gives it.
  */
 void apic_set_irq_level(uint32_t irq);
+
+/**
+ * set up the local APIC of a core other than the boot core: turn it on,
+ * mask LINT0, LINT1 and the error interrupt, and start its timer on
+ * LOCAL_TIMER_VECTOR at the rate the boot core measured (if the boot core
+ * uses its timer). call it on that core, after apic_init on the boot core.
+ */
+void apic_init_ap(void);
+
+/**
+ * send INIT to a core: it stops and waits for a startup IPI.
+ * @param target the local APIC id of the core.
+ * @return false if the local APIC could not send the IPI.
+ */
+bool apic_send_init(uint8_t target);
+
+/**
+ * send a startup IPI (SIPI) to a core that waits after INIT. the core
+ * starts in real mode at page_address (CS = page_address / 16, IP = 0).
+ * @param target the local APIC id of the core.
+ * @param page_address a page-aligned physical address below 1 MiB.
+ * @return false if the local APIC could not send the IPI.
+ */
+bool apic_send_startup(uint8_t target, uint32_t page_address);

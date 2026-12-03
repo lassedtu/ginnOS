@@ -60,6 +60,8 @@
 #include "process/process.h"
 #include "scheduler/scheduler.h"
 #include "kernel/cmdline.h"
+#include "kernel/cpu/cpu.h"
+#include "arch/arch_cpu.h"
 #include "usermode/usermode.h"
 
 #ifdef KERNEL_TEST
@@ -251,6 +253,10 @@ void kernel_main(boot_info_t *boot)
 
     pmm_init(boot);
 
+    // the other cores start in a page below 1 MiB: take it before the
+    // first allocations can use low memory
+    arch_smp_reserve();
+
     heap_init();
 
     paging_init();
@@ -335,6 +341,10 @@ void kernel_main(boot_info_t *boot)
     // can fire is now present and backed by a registered handler. No interrupt
     // can arrive before this point because the CPU holds IF=0 from boot.
     arch_enable_interrupts();
+
+    // the other cores; the start sequence waits with PIT channel 2, not
+    // with the timer interrupt
+    smp_init();
 
     const char *root_name = NULL;
     block_device_t *root_device = find_root_device(boot, &root_name);
