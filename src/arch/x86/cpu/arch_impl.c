@@ -129,6 +129,21 @@ void arch_switch_address_space(addr_space_t as)
     paging_switch_directory(as);
 }
 
+void arch_tlb_flush_local(uintptr_t start, uintptr_t end)
+{
+    if ((end - start) / PAGE_SIZE > ARCH_TLB_FLUSH_CEILING)
+    {
+        // the kernel uses no global pages, so a CR3 load drops every entry
+        uintptr_t cr3;
+        __asm__ volatile("mov %%cr3, %0\n\tmov %0, %%cr3" : "=r"(cr3) : : "memory");
+        return;
+    }
+    for (uintptr_t page = start; page < end; page += PAGE_SIZE)
+    {
+        __asm__ volatile("invlpg (%0)" : : "r"(page) : "memory");
+    }
+}
+
 addr_space_t arch_kernel_address_space(void)
 {
     return paging_directory_address();

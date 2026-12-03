@@ -242,6 +242,20 @@ phys_addr_t arch_translate_in(addr_space_t as, uintptr_t virt);
  */
 void arch_switch_address_space(addr_space_t as);
 
+/** the most pages arch_tlb_flush_local() drops one at a time (Linux's
+ *  tlb_single_page_flush_ceiling); a larger range flushes the whole TLB */
+#define ARCH_TLB_FLUSH_CEILING 33u
+
+/**
+ * drop the TLB entries of the core that runs the call for the pages in
+ * [start, end), or all its entries if the range has more than
+ * ARCH_TLB_FLUSH_CEILING pages. other cores are not changed (see
+ * kernel/memory/tlb.h).
+ * @param start the first address, page-aligned.
+ * @param end the address after the range.
+ */
+void arch_tlb_flush_local(uintptr_t start, uintptr_t end);
+
 /**
  * set the thread pointer user code reaches its thread-local storage
  * through: the FS base on x86_64 (%fs:0), the base of the TLS segment in

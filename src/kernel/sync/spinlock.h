@@ -31,7 +31,11 @@
  *     the lock of a wait_queue_block_locked() caller -> sched_lock
  *     a futex bucket lock -> sched_lock
  *     the page lock of a user space (vma.h) -> pmm_lock
+ *     the page lock of a user space -> the TLB flush lock (tlb.c); code
+ *     that holds the flush lock takes no other lock
  *     heap_lock -> pmm_lock (heap growth)
+ * - a core that waits for a lock does the TLB flush that another core asks
+ *   of it (tlb_poll), so a holder can wait for the other cores to flush.
  * - use spin_lock / spin_unlock only where interrupts are masked already
  *   (an IRQ handler, or inside an irqsave lock). they do not change the
  *   interrupt state.

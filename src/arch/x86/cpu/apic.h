@@ -16,6 +16,9 @@
 /** the vector of the local APIC timer on the cores other than the boot core (as in Linux) */
 #define LOCAL_TIMER_VECTOR 0xEC
 
+/** the vector of the IPI that asks a core to flush its TLB (Linux's CALL_FUNCTION_VECTOR) */
+#define TLB_FLUSH_VECTOR 0xFC
+
 /**
  * change from the 8259 PICs to the APICs. call with interrupts off, after
  * acpi_init (it needs the MADT) and mmio_init.
@@ -74,3 +77,11 @@ bool apic_send_init(uint8_t target);
  * @return false if the local APIC could not send the IPI.
  */
 bool apic_send_startup(uint8_t target, uint32_t page_address);
+
+/**
+ * send an interrupt to another core (an IPI) on a vector, with fixed
+ * delivery. interrupts are off on this core while the IPI goes out.
+ * @param target the local APIC id of the core.
+ * @param vector the vector the core receives.
+ */
+void apic_send_ipi(uint8_t target, uint8_t vector);

@@ -60,6 +60,7 @@
 #include "process/process.h"
 #include "scheduler/scheduler.h"
 #include "kernel/cmdline.h"
+#include "kernel/memory/tlb.h"
 #include "kernel/cpu/cpu.h"
 #include "arch/arch_cpu.h"
 #include "usermode/usermode.h"
@@ -261,6 +262,8 @@ void kernel_main(boot_info_t *boot)
 
     paging_init();
     cmdline_init(boot);
+
+    tlb_init();
 
     // reserve the kernel stack region before any address space is cloned,
     // so its page table is shared by every process.

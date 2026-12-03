@@ -75,3 +75,16 @@ void arch_smp_finish(bool all_started);
  * @param size the size of buffer, at most ARCH_CPU_MODEL_MAX is used.
  */
 void arch_cpu_model(char *buffer, size_t size);
+
+/** the kinds of interrupts one core sends to another */
+typedef enum
+{
+    ARCH_IPI_TLB_FLUSH, // do the TLB flush that tlb.c asks for
+} arch_ipi_t;
+
+/**
+ * send an interrupt to another core.
+ * @param cpu the core; it must be online.
+ * @param ipi what the core is to do.
+ */
+void arch_cpu_send_ipi(const struct cpu *cpu, arch_ipi_t ipi);
