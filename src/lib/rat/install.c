@@ -13,7 +13,8 @@
  *
  * a settings file (under etc/) that the person changed stays. when the
  * new version changes it too, the new file goes next to it, with the
- * name <path>.ratnew.
+ * name <path>.ratnew. a settings file that no package owns (a remove
+ * kept it) stays in the same way, unless RAT_FORCE.
  */
 
 #include "internal.h"
@@ -139,6 +140,10 @@ static int check_entry(rat_t *rat, const rat_owners_t *owners, const old_t *old,
     if (was)
     {
         return 0; // a file or link of the old version, which the new one replaces
+    }
+    if (rat_is_settings(entry) && S_ISREG(st.st_mode) && !(flags & RAT_FORCE))
+    {
+        return 0; // a settings file that a remove kept: it stays, see find_place
     }
     if (!(flags & RAT_FORCE))
     {
@@ -311,30 +316,35 @@ typedef enum
 } put_t;
 
 /**
- * find where a file of the new version goes. only a settings file that
- * the old version has, and that the person changed, does not go in place.
+ * find where a file of the new version goes. a settings file does not
+ * go in place when the old version has it and the person changed it, or
+ * when no package owns it and it is there (a remove kept it).
  * @return 0, or -1 when <path>.ratnew is a folder.
  */
-static int find_place(rat_t *rat, const rat_entry_t *entry, const old_t *old, put_t *put_out,
-                      rat_error_t *err)
+static int find_place(rat_t *rat, const rat_entry_t *entry, const old_t *old, unsigned flags,
+                      put_t *put_out, rat_error_t *err)
 {
     *put_out = PUT_IN_PLACE;
-    const rat_entry_t *was = old_entry(old, entry->path);
-    if (!rat_is_settings(entry) || !was || was->type != RAT_ENTRY_FILE ||
-        rat_disk_state(rat, was) != RAT_DISK_CHANGED)
+    if (!rat_is_settings(entry))
     {
         return 0;
     }
+    const rat_entry_t *was = old_entry(old, entry->path);
     char *path = rat_path(rat, entry->path);
+    struct stat st;
+    bool kept = !was && !(flags & RAT_FORCE) && path && lstat(path, &st) == 0 &&
+                S_ISREG(st.st_mode);
+    bool changed = was && was->type == RAT_ENTRY_FILE &&
+                   rat_disk_state(rat, was) == RAT_DISK_CHANGED;
     uint8_t sha[32];
-    bool already_new = path && rat_sha256_file(path, sha, NULL) == 0 &&
+    bool already_new = (kept || changed) && rat_sha256_file(path, sha, NULL) == 0 &&
                        memcmp(sha, entry->sha256, sizeof(sha)) == 0;
     free(path);
-    if (already_new)
+    if ((!kept && !changed) || already_new)
     {
-        return 0; // the person made the same change as the new version
+        return 0; // also when the file on the disk is the new version already
     }
-    if (memcmp(was->sha256, entry->sha256, sizeof(sha)) == 0)
+    if (changed && memcmp(was->sha256, entry->sha256, sizeof(sha)) == 0)
     {
         *put_out = PUT_NOWHERE;
         return 0;
@@ -343,7 +353,6 @@ static int find_place(rat_t *rat, const rat_entry_t *entry, const old_t *old, pu
     char rel[RAT_PATH_MAX + sizeof(RAT_NEW_SUFFIX)];
     snprintf(rel, sizeof(rel), "%s" RAT_NEW_SUFFIX, entry->path);
     path = rat_path(rat, rel);
-    struct stat st;
     bool folder = path && lstat(path, &st) == 0 && S_ISDIR(st.st_mode);
     free(path);
     if (folder)
@@ -356,8 +365,8 @@ static int find_place(rat_t *rat, const rat_entry_t *entry, const old_t *old, pu
 }
 
 static int make_list(rat_t *rat, const rat_package_t *package, const old_t *old,
-                     const rat_owners_t *owners, rat_txn_t *txn, rat_note_t note, void *context,
-                     rat_error_t *err)
+                     unsigned flags, const rat_owners_t *owners, rat_txn_t *txn, rat_note_t note,
+                     void *context, rat_error_t *err)
 {
     if (remove_old(rat, package, old, owners, txn, note, context) != 0)
     {
@@ -381,7 +390,7 @@ static int make_list(rat_t *rat, const rat_package_t *package, const old_t *old,
         else
         {
             put_t put;
-            if (find_place(rat, entry, old, &put, err) != 0)
+            if (find_place(rat, entry, old, flags, &put, err) != 0)
             {
                 return -1;
             }
@@ -394,7 +403,7 @@ static int make_list(rat_t *rat, const rat_package_t *package, const old_t *old,
             }
             else if (put == PUT_NEXT_TO)
             {
-                rat_say(note, context, "/%s was changed, so it stays; the new version is /%s%s",
+                rat_say(note, context, "/%s stays as it is; the new version is /%s%s",
                         entry->path, entry->path, RAT_NEW_SUFFIX);
                 added = rat_txn_add(txn, "move %s %s%s", name, entry->path, RAT_NEW_SUFFIX);
             }
@@ -456,7 +465,7 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
         }
     }
     if (stage_record(rat, &package, err) != 0 ||
-        make_list(rat, &package, &old, &owners, &txn, note, context, err) != 0)
+        make_list(rat, &package, &old, flags, &owners, &txn, note, context, err) != 0)
     {
         goto clean_package;
     }
