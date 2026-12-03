@@ -1,5 +1,6 @@
 #include "procfs.h"
 
+#include "common/div64.h"
 #include "common/memory.h"
 #include "common/stdio.h"
 #include "common/string.h"
@@ -201,8 +202,11 @@ static bool make_text(procfs_node_t *node, const char *name, uint32_t pid)
         uint64_t times[2] = {timer_now(), process_idle_ticks()};
         for (int i = 0; i < 2; i++)
         {
-            uint32_t seconds = (uint32_t)(times[i] / TIMER_HZ);
-            uint32_t hundredths = (uint32_t)(times[i] % TIMER_HZ) * (100 / TIMER_HZ);
+            // udiv64_32: whether gcc makes a 64-bit "/" into a call to
+            // libgcc (which the i686 kernel does not have) can change
+            uint32_t ticks;
+            uint32_t seconds = (uint32_t)udiv64_32(times[i], TIMER_HZ, &ticks);
+            uint32_t hundredths = ticks * (100 / TIMER_HZ);
             FORMAT("%u.%u%u%s", seconds, hundredths / 10, hundredths % 10, i ? "\n" : " ");
         }
     }
