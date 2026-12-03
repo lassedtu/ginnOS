@@ -125,6 +125,9 @@ typedef void (*rat_progress_t)(void *context, const char *file, uint64_t done, u
 /** rat_install_file: replace files that exist and that no package owns */
 #define RAT_FORCE 0x1
 
+/** rat_install_file: replace an installed package with an older version */
+#define RAT_DOWNGRADE 0x2
+
 /**
  * open a root folder.
  * @param root the root folder; "/" on a running system.
@@ -164,9 +167,11 @@ int rat_package_read(const char *path, const char *arch, rat_package_t *package,
 void rat_package_free(rat_package_t *package);
 
 /**
- * install a package file. the package must not be installed (upgrades
- * come later).
- * @param flags RAT_FORCE, or 0.
+ * install a package file. when an older version of the package is
+ * installed, upgrade it: the files of the old version that the new one
+ * does not have go, in the same change. the same version is refused.
+ * @param flags RAT_FORCE, RAT_DOWNGRADE (accept an older version than
+ *        the installed one), or 0.
  * @param note gets a line for each thing the person must know (may be NULL).
  * @return 0, or -1 with nothing changed.
  */
@@ -298,10 +303,12 @@ int rat_update(rat_t *rat, rat_progress_t progress, void *context, rat_update_t 
 int rat_index_load(rat_t *rat, rat_index_t *index, rat_error_t *err);
 
 /**
- * install a package of the index: download it into the cache, check its
- * size and SHA-256 against the index, then install it as
+ * install or upgrade a package of the index: download it into the
+ * cache, check its size and SHA-256 against the index, then install it as
  * rat_install_file does. the file leaves the cache after the install.
- * @param flags RAT_FORCE, or 0.
+ * a package that has the version of the index is refused before the
+ * download.
+ * @param flags RAT_FORCE, RAT_DOWNGRADE, or 0.
  * @param note gets the notes of the install (may be NULL).
  * @param progress gets the progress of the download (may be NULL).
  * @param context goes to note and to progress.

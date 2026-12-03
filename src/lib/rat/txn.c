@@ -12,7 +12,7 @@
  *     move f3a9... usr/bin/lua        (a file or link of the stage folder)
  *     remove usr/bin/old              (a file or link)
  *     rmdir usr/share/old             (only if it is empty)
- *     record lua                      (stage/record becomes installed/lua)
+ *     record lua                      (stage/record replaces installed/lua)
  *     unrecord lua                    (installed/lua is removed)
  *     end
  *
@@ -163,13 +163,20 @@ static int op_remove(rat_t *rat, const char *rel, bool folder, rat_error_t *err)
         return rat_fail(err, "out of memory");
     }
     int result = 0;
+    struct stat st;
     if (folder)
     {
-        // a folder that is not empty stays: something else uses it
-        if (rmdir(path) != 0 && errno != ENOENT && errno != ENOTEMPTY && errno != EEXIST)
+        // a folder that is not empty stays: something else uses it. ENOTDIR:
+        // an upgrade that is done again finds the file that took its place
+        if (rmdir(path) != 0 && errno != ENOENT && errno != ENOTEMPTY && errno != EEXIST &&
+            errno != ENOTDIR)
         {
             result = rat_fail(err, "cannot remove the folder /%s: %s", rel, strerror(errno));
         }
+    }
+    else if (lstat(path, &st) == 0 && S_ISDIR(st.st_mode))
+    {
+        // an upgrade that is done again finds the folder that took its place
     }
     else if (unlink(path) != 0 && errno != ENOENT)
     {
@@ -202,8 +209,11 @@ static int op_record(rat_t *rat, const char *name, bool add, rat_error_t *err)
             result = rat_fail(err, "cannot remove the record of %s: %s", name, strerror(errno));
         }
     }
-    else if (lstat(stage, &st) == 0 && rename(stage, record) != 0)
+    else if (lstat(stage, &st) == 0 &&
+             (rat_remove_tree(record) != 0 || rename(stage, record) != 0))
     {
+        // the old record goes first (an upgrade); while stage/record is
+        // there, the operation is not done, so a power cut here is safe
         result = rat_fail(err, "cannot write the record of %s: %s", name, strerror(errno));
     }
     free(record);

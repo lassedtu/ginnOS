@@ -1,12 +1,15 @@
 /**
  * @file install.c
- * @brief librat: install a package file.
+ * @brief librat: install a package file, or upgrade an installed package
+ *        with it.
  *
  * the prepare step changes nothing outside var/lib/rat: it unpacks the
  * package into the stage folder, checks each path against the base
  * image, the other packages and the disk, and writes the new record into
- * the stage folder. then the transaction makes the folders, moves the
- * files and links into place, and moves the record to installed/.
+ * the stage folder. then the transaction removes the files and folders
+ * of the old version that the new one does not have, makes the folders,
+ * moves the files and links into place (a rename replaces a file of the
+ * old version), and puts the record in place of the old one.
  */
 
 #include "internal.h"
@@ -31,14 +34,43 @@ static const char *owner_text(const rat_owned_t *owned, char *buffer, size_t siz
     return buffer;
 }
 
+/** the installed version of a package that is upgraded */
+typedef struct
+{
+    bool installed; // false: a new install, and the other fields are empty
+    rat_info_t info;
+    rat_entry_t *entries; // sorted by path
+    int count;
+} old_t;
+
+/** the entry of the old version at a path, or NULL */
+static const rat_entry_t *old_entry(const old_t *old, const char *path)
+{
+    if (old->count == 0)
+    {
+        return NULL;
+    }
+    rat_entry_t key = {.path = (char *)path};
+    return bsearch(&key, old->entries, (size_t)old->count, sizeof(key), rat_compare_entries);
+}
+
+/** the entry of the new package at a path, or NULL */
+static const rat_entry_t *new_entry(const rat_package_t *package, const char *path)
+{
+    rat_entry_t key = {.path = (char *)path};
+    return bsearch(&key, package->entries, (size_t)package->count, sizeof(key),
+                   rat_compare_entries);
+}
+
 /**
  * check one entry against the owners and the disk.
  * @param replaced_out true when the entry replaces a file that no package
  *        owns (with RAT_FORCE).
  * @return 0, or -1 with the conflict in err.
  */
-static int check_entry(rat_t *rat, const rat_owners_t *owners, const rat_entry_t *entry,
-                       unsigned flags, bool *replaced_out, rat_error_t *err)
+static int check_entry(rat_t *rat, const rat_owners_t *owners, const old_t *old,
+                       const rat_entry_t *entry, unsigned flags, bool *replaced_out,
+                       rat_error_t *err)
 {
     *replaced_out = false;
     int count;
@@ -46,6 +78,10 @@ static int check_entry(rat_t *rat, const rat_owners_t *owners, const rat_entry_t
     char buffer[64];
     for (int i = 0; i < count; i++)
     {
+        if (old->installed && owned[i].owner && strcmp(owned[i].owner, old->info.name) == 0)
+        {
+            continue; // the old version of the same package
+        }
         // a folder can be shared; every other path has one owner
         bool both_folders = entry->type == RAT_ENTRY_DIR &&
                             (owned[i].type == RAT_ENTRY_DIR || owned[i].type == 0);
@@ -54,6 +90,15 @@ static int check_entry(rat_t *rat, const rat_owners_t *owners, const rat_entry_t
             return rat_fail(err, "/%s is already a file of %s", entry->path,
                             owner_text(&owned[i], buffer, sizeof(buffer)));
         }
+    }
+
+    const rat_entry_t *was = old_entry(old, entry->path);
+    if (was && was->type == RAT_ENTRY_DIR && entry->type != RAT_ENTRY_DIR)
+    {
+        // the folder can have other files in it, so rat does not remove it
+        return rat_fail(err, "/%s is a folder in %s %s-%ld and not in the new version; remove "
+                             "the package first, then install the new version",
+                        entry->path, old->info.name, old->info.version, old->info.release);
     }
 
     char *path = rat_path(rat, entry->path);
@@ -67,12 +112,18 @@ static int check_entry(rat_t *rat, const rat_owners_t *owners, const rat_entry_t
     free(path);
     if (found != 0)
     {
-        return e == ENOENT ? 0 : rat_fail(err, "cannot check /%s: %s", entry->path, strerror(e));
+        // ENOTDIR: a folder above is a file of the old version, which goes
+        // first. the package has all its folders, and they come before the
+        // path, so any other file there was refused already
+        return e == ENOENT || e == ENOTDIR
+                   ? 0
+                   : rat_fail(err, "cannot check /%s: %s", entry->path, strerror(e));
     }
     if (entry->type == RAT_ENTRY_DIR)
     {
-        // a folder that is there is used as it is; anything else is in the way
-        return S_ISDIR(st.st_mode)
+        // a folder that is there is used as it is; a file of the old version
+        // is removed first; anything else is in the way
+        return S_ISDIR(st.st_mode) || was
                    ? 0
                    : rat_fail(err, "/%s is in the way: the package needs a folder there",
                               entry->path);
@@ -80,6 +131,10 @@ static int check_entry(rat_t *rat, const rat_owners_t *owners, const rat_entry_t
     if (S_ISDIR(st.st_mode))
     {
         return rat_fail(err, "/%s is a folder: the package has a file there", entry->path);
+    }
+    if (was)
+    {
+        return 0; // a file or link of the old version, which the new one replaces
     }
     if (!(flags & RAT_FORCE))
     {
@@ -141,43 +196,121 @@ static int stage_record(rat_t *rat, const rat_package_t *package, rat_error_t *e
     return result;
 }
 
-/** fail if the package is installed already */
-static int check_not_installed(rat_t *rat, const rat_info_t *info, rat_error_t *err)
+/**
+ * find the installed version of the package. the same version is
+ * refused; an older new version needs RAT_DOWNGRADE.
+ * @param old gets the installed version, or no entries when there is none.
+ */
+static int check_installed(rat_t *rat, const rat_info_t *info, unsigned flags, old_t *old,
+                           rat_error_t *err)
 {
-    rat_info_t old;
+    memset(old, 0, sizeof(*old));
     rat_error_t ignored;
-    if (rat_info(rat, info->name, &old, &ignored) != 0)
+    if (rat_info(rat, info->name, &old->info, &ignored) != 0)
     {
         return 0;
     }
-    int result;
-    if (strcmp(old.version, info->version) == 0 && old.release == info->release)
+    int order = rat_version_compare(info->version, info->release, old->info.version,
+                                    old->info.release);
+    int result = 0;
+    if (order == 0)
     {
         result = rat_fail(err, "%s %s-%ld is already installed", info->name, info->version,
                           info->release);
     }
+    else if (order < 0 && !(flags & RAT_DOWNGRADE))
+    {
+        result = rat_fail(err, "%s %s-%ld is installed, which is newer than %s-%ld "
+                               "(--downgrade installs the older version)",
+                          info->name, old->info.version, old->info.release, info->version,
+                          info->release);
+    }
     else
     {
-        result = rat_fail(err, "%s %s-%ld is installed; remove it first to install %s-%ld",
-                          info->name, old.version, old.release, info->version, info->release);
+        result = rat_files(rat, info->name, &old->entries, &old->count, err);
+        old->installed = result == 0;
     }
-    rat_info_free(&old);
+    if (result != 0)
+    {
+        rat_info_free(&old->info);
+        memset(old, 0, sizeof(*old));
+    }
     return result;
 }
 
-/** the list of operations of the install */
-static int make_list(rat_t *rat, const rat_package_t *package, rat_txn_t *txn, rat_error_t *err)
+/** release the installed version */
+static void old_free(old_t *old)
 {
+    if (old->installed)
+    {
+        rat_entries_free(old->entries, old->count);
+        rat_info_free(&old->info);
+    }
+    memset(old, 0, sizeof(*old));
+}
+
+/**
+ * the operations that remove what the old version has and the new one
+ * does not: its files and links first, then its folders that are empty
+ * and that nothing else uses, the deepest first.
+ */
+static int remove_old(rat_t *rat, const rat_package_t *package, const old_t *old,
+                      const rat_owners_t *owners, rat_txn_t *txn, rat_note_t note, void *context)
+{
+    for (int i = 0; i < old->count; i++)
+    {
+        const rat_entry_t *was = &old->entries[i];
+        const rat_entry_t *now = new_entry(package, was->path);
+        if (was->type == RAT_ENTRY_DIR || (now && now->type != RAT_ENTRY_DIR))
+        {
+            continue; // a folder, or a path that a rename replaces
+        }
+        rat_disk_t state = rat_disk_state(rat, was);
+        if (state == RAT_DISK_CHANGED)
+        {
+            rat_say(note, context, "/%s was changed after the install; it is removed too",
+                    was->path);
+        }
+        if ((state == RAT_DISK_SAME || state == RAT_DISK_CHANGED) &&
+            rat_txn_add(txn, "remove %s", was->path) != 0)
+        {
+            return -1;
+        }
+    }
+    for (int i = old->count - 1; i >= 0; i--)
+    {
+        const rat_entry_t *was = &old->entries[i];
+        const rat_entry_t *now = new_entry(package, was->path);
+        if (was->type == RAT_ENTRY_DIR && !now &&
+            !rat_owned_by_other(owners, was->path, old->info.name) &&
+            rat_txn_add(txn, "rmdir %s", was->path) != 0)
+        {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/** the list of operations of the install */
+static int make_list(rat_t *rat, const rat_package_t *package, const old_t *old,
+                     const rat_owners_t *owners, rat_txn_t *txn, rat_note_t note, void *context,
+                     rat_error_t *err)
+{
+    if (remove_old(rat, package, old, owners, txn, note, context) != 0)
+    {
+        return rat_fail(err, "out of memory");
+    }
     for (int i = 0; i < package->count; i++)
     {
         const rat_entry_t *entry = &package->entries[i];
         int added;
         if (entry->type == RAT_ENTRY_DIR)
         {
-            // only a folder that is not there; an existing one keeps its mode
+            // only a folder that is not there; an existing one keeps its mode.
+            // a file of the old version in its place is removed before
             char *path = rat_path(rat, entry->path);
             struct stat st;
-            bool there = path && lstat(path, &st) == 0;
+            bool there = path && lstat(path, &st) == 0 && S_ISDIR(st.st_mode);
             free(path);
             added = there ? 0 : rat_txn_add(txn, "mkdir %04o %s", (unsigned)entry->mode,
                                             entry->path);
@@ -218,6 +351,7 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
     }
 
     rat_package_t package;
+    old_t old = {0};
     rat_owners_t owners = {0};
     rat_txn_t txn;
     rat_txn_init(&txn);
@@ -226,7 +360,7 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
     {
         goto clean_stage;
     }
-    if (check_not_installed(rat, &package.info, err) != 0 ||
+    if (check_installed(rat, &package.info, flags, &old, err) != 0 ||
         rat_owners_load(rat, &owners, err) != 0)
     {
         goto clean_package;
@@ -234,7 +368,7 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
     for (int i = 0; i < package.count; i++)
     {
         bool replaced;
-        if (check_entry(rat, &owners, &package.entries[i], flags, &replaced, err) != 0)
+        if (check_entry(rat, &owners, &old, &package.entries[i], flags, &replaced, err) != 0)
         {
             goto clean_package;
         }
@@ -243,16 +377,29 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
             rat_say(note, context, "replaced /%s, which no package owned", package.entries[i].path);
         }
     }
-    if (stage_record(rat, &package, err) != 0 || make_list(rat, &package, &txn, err) != 0)
+    if (stage_record(rat, &package, err) != 0 ||
+        make_list(rat, &package, &old, &owners, &txn, note, context, err) != 0)
     {
         goto clean_package;
     }
 
-    char what[RAT_NAME_MAX + RAT_VERSION_MAX + 40];
-    snprintf(what, sizeof(what), "install %s %s-%ld", package.info.name, package.info.version,
-             package.info.release);
+    char what[RAT_NAME_MAX + 2 * RAT_VERSION_MAX + 80];
+    if (old.installed)
+    {
+        bool newer = rat_version_compare(package.info.version, package.info.release,
+                                         old.info.version, old.info.release) > 0;
+        snprintf(what, sizeof(what), "%s %s %s-%ld to %s-%ld", newer ? "upgrade" : "downgrade",
+                 package.info.name, old.info.version, old.info.release, package.info.version,
+                 package.info.release);
+    }
+    else
+    {
+        snprintf(what, sizeof(what), "install %s %s-%ld", package.info.name,
+                 package.info.version, package.info.release);
+    }
     result = rat_txn_commit(rat, &txn, what, err);
     rat_txn_free(&txn);
+    old_free(&old);
     rat_owners_free(&owners);
     rat_package_free(&package);
     free(stage);
@@ -260,6 +407,7 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
 
 clean_package:
     rat_txn_free(&txn);
+    old_free(&old);
     rat_owners_free(&owners);
     rat_package_free(&package);
 clean_stage:

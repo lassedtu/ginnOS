@@ -92,3 +92,4 @@ void test_signatures(void);
 void test_index(void);
 void test_repository(void);
 void test_versions(void);
+void test_upgrades(void);

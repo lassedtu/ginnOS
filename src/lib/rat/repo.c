@@ -411,16 +411,33 @@ int rat_install_name(rat_t *rat, const char *name, unsigned flags, rat_note_t no
         return -1;
     }
 
-    // a package that is installed is refused before the download
+    // the same version, or an older one without RAT_DOWNGRADE, is refused
+    // before the download; rat_install_file checks again
     rat_info_t installed;
     rat_error_t ignored;
     if (rat_info(rat, name, &installed, &ignored) == 0)
     {
-        int result = rat_fail(err, "%s %s-%ld is already installed", name, installed.version,
+        int order = rat_version_compare(remote->info.version, remote->info.release,
+                                        installed.version, installed.release);
+        int result = 0;
+        if (order == 0)
+        {
+            result = rat_fail(err, "%s %s-%ld is already installed", name, installed.version,
                               installed.release);
+        }
+        else if (order < 0 && !(flags & RAT_DOWNGRADE))
+        {
+            result = rat_fail(err, "%s %s-%ld is installed, which is newer than %s-%ld in the "
+                                   "repository",
+                              name, installed.version, installed.release, remote->info.version,
+                              remote->info.release);
+        }
         rat_info_free(&installed);
-        rat_index_free(&index);
-        return result;
+        if (result != 0)
+        {
+            rat_index_free(&index);
+            return result;
+        }
     }
 
     char *path;
