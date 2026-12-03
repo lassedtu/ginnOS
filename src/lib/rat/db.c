@@ -360,3 +360,17 @@ const rat_owned_t *rat_owners_find(const rat_owners_t *owners, const char *path,
     *count_out = (int)(end - found);
     return found;
 }
+
+bool rat_owned_by_other(const rat_owners_t *owners, const char *path, const char *name)
+{
+    int count;
+    const rat_owned_t *owned = rat_owners_find(owners, path, &count);
+    for (int i = 0; i < count; i++)
+    {
+        if (!owned[i].owner || strcmp(owned[i].owner, name) != 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
