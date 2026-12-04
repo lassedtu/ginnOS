@@ -36,6 +36,18 @@
 #define EXT2_FEATURE_INCOMPAT_MMP 0x0100u         // incompatible feature set flag for multiple mount protection support
 #define EXT2_FEATURE_INCOMPAT_FLEX_BG 0x0200u     // incompatible feature set flag for flexible block group support
 
+// s_state: the bits of the file system state
+#define EXT2_VALID_FS 0x0001u // unmounted cleanly (or checked); clear while mounted
+#define EXT2_ERROR_FS 0x0002u // the driver found damaged data
+
+// s_errors: what the driver does when it finds damaged data
+#define EXT2_ERRORS_CONTINUE 1u // continue as if nothing happened
+#define EXT2_ERRORS_RO       2u // remount read-only
+#define EXT2_ERRORS_PANIC    3u // stop the kernel
+
+// the s_max_mnt_count that a mount sets when it is 0, as Linux
+#define EXT2_DFL_MAX_MNT_COUNT 20u
+
 #define EXT2_FEATURE_RO_COMPAT_LARGE_FILE 0x0002u // a file has a size of 2 GiB or more
 
 #define EXT2_MAX_BLOCK_SIZE 4096u // maximum block size supported by ext2 filesystem (in bytes)
@@ -123,6 +135,9 @@ typedef struct
 {
     block_device_t *disk;                // pointer to the block device used by this filesystem
     ext2_superblock_t superblock;        // cached superblock for mutation helpers
+    uint16_t mount_state; // s_state at the mount, and EXT2_ERROR_FS after an error: an unmount writes it back
+    bool mounted_rw;      // ext2_mount_rw ran: the superblock has the state of a mounted volume
+    bool read_only;       // writes are refused (after ext2_unmount)
     uint32_t block_size;               // size of each block in bytes (calculated as 1024 << s_log_block_size)
     uint32_t block_shift;              // log2 of block_size: a byte offset >> block_shift is its block index
     uint32_t sectors_per_block;        // number of sectors in each block (calculated as block_size / EXT2_SECTOR_SIZE)
@@ -190,6 +205,44 @@ bool ext2_write_inode(ext2_volume_t *volume, uint32_t inode_number, const ext2_i
  * @return KERR_OK on success, or an error code on failure.
  */
 kerr_t ext2_initialize(ext2_volume_t *volume, block_device_t *disk);
+
+/**
+ * where the driver reports the state of a volume at mount and damaged data.
+ * the kernel sets it at boot; while it is NULL (the bootloader) the driver
+ * reports nothing.
+ * @param message the report.
+ * @param detail what is damaged, or NULL.
+ */
+extern void (*ext2_report)(const char *message, const char *detail);
+
+/**
+ * start to use a volume for writes, as Linux's ext2_setup_super: report a
+ * volume that was not unmounted cleanly, has errors, or reached its
+ * maximum mount count; then clear EXT2_VALID_FS, add one to s_mnt_count,
+ * set s_mtime and write the superblock. a power cut from now until
+ * ext2_unmount leaves the volume without EXT2_VALID_FS. after
+ * ext2_unmount it allows the writes again (a remount).
+ * @return KERR_OK, or KERR_IO if the superblock could not be written.
+ */
+kerr_t ext2_mount_rw(ext2_volume_t *volume);
+
+/**
+ * stop the writes to a volume, as Linux's ext2_put_super: write back the
+ * state of the mount (EXT2_VALID_FS only if the volume had it at the mount
+ * and no error came after), and refuse the writes from now on. the caller
+ * flushes the device.
+ * @return KERR_OK (also for a volume that ext2_mount_rw did not start), or
+ *         KERR_IO.
+ */
+kerr_t ext2_unmount(ext2_volume_t *volume);
+
+/**
+ * record that the driver found damaged data: report it, and set
+ * EXT2_ERROR_FS on the disk, so the next mount and fsck see it.
+ * @param volume the volume.
+ * @param what what is damaged, for the report.
+ */
+void ext2_error(ext2_volume_t *volume, const char *what);
 
 /**
  * read one inode by inode number.

@@ -133,6 +133,14 @@ typedef struct
      * means the same as for fsync). sync(2) calls it.
      */
     kerr_t (*sync_fs)(fs_mount_t *mount);
+
+    /**
+     * the end of the writes before a reboot or a power off, as an unmount:
+     * mark the filesystem clean, refuse writes from now on (set
+     * mount->read_only), and put all its data on the media (optional;
+     * NULL means the same as sync_fs).
+     */
+    kerr_t (*shutdown)(fs_mount_t *mount);
 } fs_ops_t;
 
 /**
@@ -156,6 +164,7 @@ struct fs_mount
     void *fs_data;        // generic per-mount state for non-ext2 filesystems (devfs, procfs, ...)
     const char *type;     // the filesystem type for /proc/mounts: "ext2", "devfs", ...
     const char *source;   // the device for /proc/mounts ("hda1", "ram0"), or the type
+    uint8_t read_only;  // writes are refused (EROFS); /proc/mounts shows "ro"
     uint8_t is_mounted; // flag indicating whether the filesystem is successfully mounted (1 for mounted, 0 for not mounted)
 };
 
@@ -308,6 +317,13 @@ kerr_t fs_fsync(fs_file_t *file);
  * @return KERR_OK (also when the filesystem keeps nothing), or KERR_IO.
  */
 kerr_t fs_sync_fs(fs_mount_t *mount);
+
+/**
+ * end the writes to a mounted filesystem (see fs_ops_t.shutdown).
+ * @param mount the filesystem.
+ * @return KERR_OK, or KERR_IO.
+ */
+kerr_t fs_shutdown(fs_mount_t *mount);
 
 /**
  * stat an open file or directory.

@@ -180,6 +180,7 @@ bool write_superblock(ext2_volume_t *volume)
         return false;
     }
 
+    volume->superblock.s_wtime = ext2_now();
     return write_abs_bytes(volume->disk, EXT2_SUPERBLOCK_OFFSET, (uint32_t)sizeof(ext2_superblock_t), &volume->superblock, volume->buf_sector);
 }
 

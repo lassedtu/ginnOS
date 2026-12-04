@@ -143,8 +143,9 @@ syscall_ret_t sys_ioctl(struct registers *regs)
 
 /**
  * SYS_reboot: restart (RB_AUTOBOOT) or turn off (RB_POWER_OFF) the
- * machine. only root (effective user 0) may. it syncs first: the kernel
- * keeps no dirty data, but the drives can keep writes in their caches.
+ * machine. only root (effective user 0) may. first it ends the writes to
+ * each filesystem, as an unmount: ext2 marks the disk clean, and the
+ * drives write their caches to the media.
  * returns -EPERM for other users and -EINVAL for another value; it does
  * not return for root.
  */
@@ -159,9 +160,9 @@ syscall_ret_t sys_reboot(struct registers *regs)
     {
         return -EPERM;
     }
-    if (kerr_failed(vfs_sync_all()))
+    if (kerr_failed(vfs_shutdown_all()))
     {
-        KLOG_WARN("kernel: a disk did not flush its write cache");
+        KLOG_WARN("kernel: a filesystem was not shut down cleanly");
     }
     if (how == RB_POWER_OFF)
     {

@@ -441,3 +441,47 @@ KTEST(ext2_fsync_and_sync_flush_the_disk)
     root->ext2.disk = real_disk;
     KEXPECT(kerr_ok(vfs_remove(TEST_FILE)));
 }
+
+/** the superblock as it is on the disk under the root */
+static bool disk_superblock(fs_mount_t *root, ext2_superblock_t *out)
+{
+    static uint8_t sectors[2 * 512];
+    if (!block_device_read(root->ext2.disk, 2, 2, sectors))
+        return false;
+    memcpy(out, sectors, sizeof(*out));
+    return true;
+}
+
+KTEST(ext2_clean_flag_follows_mount_and_unmount)
+{
+    const char *rel;
+    fs_mount_t *root = vfs_resolve_mount_path(TEST_FILE, &rel);
+    KEXPECT(root != NULL);
+    if (!root)
+        return;
+    ext2_volume_t *volume = &root->ext2;
+    ext2_superblock_t sb;
+
+    // mounted: the disk says "in use", the volume keeps the state of the
+    // mount (the test image is clean)
+    KEXPECT(volume->mounted_rw);
+    KEXPECT(volume->mount_state & EXT2_VALID_FS);
+    KEXPECT(disk_superblock(root, &sb));
+    KEXPECT((sb.s_state & EXT2_VALID_FS) == 0);
+    KEXPECT(sb.s_mnt_count >= 1);
+    uint16_t count = sb.s_mnt_count;
+
+    // unmounted: clean on the disk, and the writes are refused
+    KEXPECT(kerr_ok(ext2_unmount(volume)));
+    KEXPECT(disk_superblock(root, &sb));
+    KEXPECT(sb.s_state & EXT2_VALID_FS);
+    KEXPECT(kerr_failed(vfs_create(TEST_FILE)));
+
+    // mounted again: in use, one more mount, and writes work
+    KEXPECT(kerr_ok(ext2_mount_rw(volume)));
+    KEXPECT(disk_superblock(root, &sb));
+    KEXPECT((sb.s_state & EXT2_VALID_FS) == 0);
+    KEXPECT_EQ(sb.s_mnt_count, count + 1);
+    KEXPECT(kerr_ok(vfs_create(TEST_FILE)));
+    KEXPECT(kerr_ok(vfs_remove(TEST_FILE)));
+}

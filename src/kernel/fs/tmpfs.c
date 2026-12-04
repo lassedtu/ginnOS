@@ -862,6 +862,7 @@ kerr_t tmpfs_mount(fs_mount_t *mount)
     mount->type = "tmpfs";
     mount->source = "tmpfs";
     mount->fs_data = &root;
+    mount->read_only = 0;
     mount->is_mounted = 1;
     return KERR_OK;
 }

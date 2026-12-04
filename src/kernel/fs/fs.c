@@ -26,6 +26,7 @@ bool fs_mount(fs_mount_t *mount, block_device_t *device)
         return false;
     }
 
+    mount->read_only = 0;
     mount->is_mounted = 1;
     return true;
 }
@@ -213,6 +214,15 @@ kerr_t fs_fsync(fs_file_t *file)
     }
 
     return file->ops->fsync ? file->ops->fsync(file) : KERR_OK;
+}
+
+kerr_t fs_shutdown(fs_mount_t *mount)
+{
+    if (mount && mount->ops && mount->ops->shutdown)
+    {
+        return mount->ops->shutdown(mount);
+    }
+    return fs_sync_fs(mount);
 }
 
 kerr_t fs_sync_fs(fs_mount_t *mount)

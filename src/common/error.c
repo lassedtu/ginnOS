@@ -23,6 +23,7 @@ const char *status_to_str(kerr_t err)
     case KERR_LOOP:     return "too many symbolic links";
     case KERR_NOEXEC:   return "not an executable format";
     case KERR_FBIG:     return "file too large";
+    case KERR_ROFS:     return "read-only file system";
     }
     return "unknown error";
 }
