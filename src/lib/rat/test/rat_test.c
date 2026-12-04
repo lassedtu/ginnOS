@@ -604,5 +604,6 @@ int main(void)
     test_repository();
     test_versions();
     test_upgrades();
+    test_depends();
     return hosttest_done("rat");
 }

@@ -30,6 +30,7 @@
 #define RAT_ARCH_MAX    7   // "i686", "x86_64" or "any"
 #define RAT_PATH_MAX    255 // the longest path in a package
 #define RAT_ERROR_MAX   512
+#define RAT_DEPENDS_MAX 64  // the most packages that one package can need
 
 /** the database folder, relative to the root */
 #define RAT_DB_DIR "var/lib/rat"
@@ -59,6 +60,22 @@ typedef struct
     char *target;      // RAT_ENTRY_LINK: the target of the link
 } rat_entry_t;
 
+/**
+ * a package that another package needs: a name, and the oldest version
+ * that is good enough. in .RATINFO and in the index the field is a list
+ * with commas:
+ *
+ *     depends = zlib, lua (>= 5.4), ca-certificates (>= 2026.01-2)
+ *
+ * a version without "-release" accepts each release of the version.
+ */
+typedef struct
+{
+    char name[RAT_NAME_MAX + 1];
+    char version[RAT_VERSION_MAX + 1]; // "" when each version is good enough
+    long release;                      // 0 when each release of the version is good enough
+} rat_depend_t;
+
 /** the fields of .RATINFO */
 typedef struct
 {
@@ -70,6 +87,8 @@ typedef struct
     char *licence;
     uint64_t installed_size; // bytes, the sum of the file sizes at most
     char *installed;         // an installed package: the UTC time of the install
+    rat_depend_t *depends;   // the packages it needs, in the order of the field
+    int depend_count;
 } rat_info_t;
 
 /** a package file that was read and checked */
@@ -240,6 +259,18 @@ int rat_verify(rat_t *rat, const char *name, rat_note_t note, void *context, int
  * than "/".
  */
 bool rat_root_in_ram(const rat_t *rat);
+
+/**
+ * true if a version is good enough for a depend: it is the version of
+ * the depend or newer.
+ */
+bool rat_depend_satisfied(const rat_depend_t *depend, const char *version, long release);
+
+/**
+ * the text of a depend: "lua", or "lua (>= 5.4)".
+ * @param out gets the text; RAT_NAME_MAX + RAT_VERSION_MAX + 32 bytes are enough.
+ */
+void rat_depend_text(const rat_depend_t *depend, char *out, size_t size);
 
 /** release the strings of an info (not the struct itself). */
 void rat_info_free(rat_info_t *info);
