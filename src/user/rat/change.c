@@ -278,6 +278,25 @@ int cmd_install(const options_t *options, int argc, char **argv)
     return status;
 }
 
+/** ask "Continue? [y/N]", unless -y. @return true to go on */
+static bool ask(const options_t *options)
+{
+    if (options->yes)
+    {
+        return true;
+    }
+    printf("Continue? [y/N] ");
+    fflush(stdout);
+    char answer[16];
+    if (!fgets(answer, sizeof(answer), stdin))
+    {
+        printf("\n");
+        return false;
+    }
+    return strcmp(answer, "y\n") == 0 || strcmp(answer, "Y\n") == 0 ||
+           strcmp(answer, "yes\n") == 0;
+}
+
 /**
  * remove the packages, each in its own change. a package that another
  * package of the list needs is tried again after the others, while that
@@ -354,6 +373,90 @@ int cmd_remove(const options_t *options, int argc, char **argv)
     int status = remove_all(rat, options->force ? RAT_NODEPS : 0, argc, argv) == 0
                      ? EXIT_OK
                      : EXIT_FAILED;
+
+    rat_info_t *infos;
+    int count;
+    rat_error_t err;
+    if (rat_unneeded(rat, &infos, &count, &err) == 0)
+    {
+        if (count > 0)
+        {
+            printf("%d %s not needed now; rat autoremove removes %s.\n", count,
+                   count == 1 ? "package is" : "packages are", count == 1 ? "it" : "them");
+        }
+        rat_infos_free(infos, count);
+    }
+    rat_close(rat);
+    return status;
+}
+
+int cmd_autoremove(const options_t *options, int argc, char **argv)
+{
+    (void)argv;
+    if (argc != 0)
+    {
+        out_error("autoremove: takes no arguments");
+        return EXIT_USAGE;
+    }
+    if (!options->yes && !isatty(0))
+    {
+        out_error("autoremove: the input is not a terminal, so rat cannot ask; add -y");
+        return EXIT_USAGE;
+    }
+    if (!need_root(options, "autoremove"))
+    {
+        return EXIT_FAILED;
+    }
+    rat_t *rat = open_root(options, true);
+    if (!rat)
+    {
+        return EXIT_FAILED;
+    }
+    rat_info_t *infos;
+    int count;
+    rat_error_t err;
+    if (rat_unneeded(rat, &infos, &count, &err) != 0)
+    {
+        out_error("%s", err.message);
+        rat_close(rat);
+        return EXIT_FAILED;
+    }
+    int status = EXIT_OK;
+    if (count == 0)
+    {
+        printf("Every installed package is needed.\n");
+    }
+    else
+    {
+        int name_width = 4;
+        for (int i = 0; i < count; i++)
+        {
+            int n = (int)strlen(infos[i].name);
+            name_width = n > name_width ? n : name_width;
+        }
+        printf("%d %s that nothing needs:\n", count, count == 1 ? "package" : "packages");
+        char *names[count];
+        for (int i = 0; i < count; i++)
+        {
+            printf("  %-*s  %s-%ld\n", name_width, infos[i].name, infos[i].version,
+                   infos[i].release);
+            names[i] = infos[i].name;
+        }
+        if (!ask(options))
+        {
+            printf("Nothing was changed.\n");
+            status = EXIT_FAILED;
+        }
+        else
+        {
+            fflush(stdout);
+            warn_if_in_ram(rat);
+            // only packages of the list need them, so the checks can only
+            // stop two packages that need each other
+            status = remove_all(rat, RAT_NODEPS, count, names) == 0 ? EXIT_OK : EXIT_FAILED;
+        }
+    }
+    rat_infos_free(infos, count);
     rat_close(rat);
     return status;
 }
@@ -440,20 +543,7 @@ static bool confirm(const options_t *options, const rat_upgradable_t *items, int
     char size[32];
     out_size(download, size, sizeof(size));
     printf("Download: %s.\n", size);
-    if (options->yes)
-    {
-        return true;
-    }
-    printf("Continue? [y/N] ");
-    fflush(stdout);
-    char answer[16];
-    if (!fgets(answer, sizeof(answer), stdin))
-    {
-        printf("\n");
-        return false;
-    }
-    return strcmp(answer, "y\n") == 0 || strcmp(answer, "Y\n") == 0 ||
-           strcmp(answer, "yes\n") == 0;
+    return ask(options);
 }
 
 /**

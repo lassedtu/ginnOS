@@ -318,6 +318,95 @@ int rat_check_needed(rat_t *rat, const char *name, rat_error_t *err)
                     found == 1 ? "needs" : "need");
 }
 
+/** the place of a name in a list that rat_list made, or -1 */
+static int list_place(const rat_info_t *infos, int count, const char *name)
+{
+    int low = 0;
+    int high = count - 1;
+    while (low <= high)
+    {
+        int middle = low + (high - low) / 2;
+        int order = strcmp(name, infos[middle].name);
+        if (order == 0)
+        {
+            return middle;
+        }
+        if (order < 0)
+        {
+            high = middle - 1;
+        }
+        else
+        {
+            low = middle + 1;
+        }
+    }
+    return -1;
+}
+
+int rat_unneeded(rat_t *rat, rat_info_t **infos_out, int *count_out, rat_error_t *err)
+{
+    *infos_out = NULL;
+    *count_out = 0;
+    rat_info_t *infos;
+    int count;
+    if (rat_list(rat, &infos, &count, err) != 0)
+    {
+        return -1;
+    }
+    // the packages that the person asked for are needed; then each depend
+    // of a needed package, until no package is added
+    bool *needed = calloc(count > 0 ? (size_t)count : 1, sizeof(bool));
+    int *work = malloc((count > 0 ? (size_t)count : 1) * sizeof(int));
+    if (!needed || !work)
+    {
+        free(needed);
+        free(work);
+        rat_infos_free(infos, count);
+        return rat_fail(err, "out of memory");
+    }
+    int waiting = 0;
+    for (int i = 0; i < count; i++)
+    {
+        if (!infos[i].as_depend)
+        {
+            needed[i] = true;
+            work[waiting++] = i;
+        }
+    }
+    while (waiting > 0)
+    {
+        const rat_info_t *info = &infos[work[--waiting]];
+        for (int j = 0; j < info->depend_count; j++)
+        {
+            int place = list_place(infos, count, info->depends[j].name);
+            if (place >= 0 && !needed[place])
+            {
+                needed[place] = true;
+                work[waiting++] = place;
+            }
+        }
+    }
+
+    // the list keeps the packages that are not needed, in the same order
+    int kept = 0;
+    for (int i = 0; i < count; i++)
+    {
+        if (needed[i])
+        {
+            rat_info_free(&infos[i]);
+        }
+        else
+        {
+            infos[kept++] = infos[i];
+        }
+    }
+    free(needed);
+    free(work);
+    *infos_out = infos;
+    *count_out = kept;
+    return 0;
+}
+
 void rat_steps_free(rat_step_t *steps)
 {
     free(steps);

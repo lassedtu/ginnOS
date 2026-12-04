@@ -27,6 +27,7 @@ static const command_t commands[] = {
     {"install", cmd_install, "[--force] NAME|FILE.rat...", "install or upgrade packages"},
     {"upgrade", cmd_upgrade, "[-y] [NAME...]", "upgrade installed packages"},
     {"remove", cmd_remove, "[--force] NAME...", "remove installed packages"},
+    {"autoremove", cmd_autoremove, "[-y]", "remove the packages that nothing needs"},
     {"list", cmd_list, "", "list the installed packages"},
     {"info", cmd_info, "NAME | FILE.rat", "show the details of a package"},
     {"files", cmd_files, "NAME", "list the files of an installed package"},
@@ -52,7 +53,7 @@ static void usage(FILE *out)
                  "               install without the packages it needs\n"
                  "               remove: remove a package that other packages need\n"
                  "  --downgrade  install: replace a package with an older version\n"
-                 "  -y, --yes    upgrade: do not ask before the change\n"
+                 "  -y, --yes    upgrade, autoremove: do not ask before the change\n"
                  "  --help       show this text\n");
 }
 
@@ -124,7 +125,8 @@ int main(int argc, char **argv)
         {
             options.downgrade = true;
         }
-        else if (command->run == cmd_upgrade && (strcmp(a, "--yes") == 0 || strcmp(a, "-y") == 0))
+        else if ((command->run == cmd_upgrade || command->run == cmd_autoremove) &&
+                 (strcmp(a, "--yes") == 0 || strcmp(a, "-y") == 0))
         {
             options.yes = true;
         }

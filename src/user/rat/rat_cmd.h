@@ -23,7 +23,7 @@ typedef struct
     const char *root; // "/" unless --root
     bool force;       // install, upgrade and remove --force
     bool downgrade;   // install --downgrade
-    bool yes;         // upgrade -y: no question
+    bool yes;         // upgrade and autoremove -y: no question
 } options_t;
 
 /**
@@ -36,6 +36,7 @@ typedef int (*command_fn_t)(const options_t *options, int argc, char **argv);
 
 int cmd_install(const options_t *options, int argc, char **argv);
 int cmd_remove(const options_t *options, int argc, char **argv);
+int cmd_autoremove(const options_t *options, int argc, char **argv);
 int cmd_list(const options_t *options, int argc, char **argv);
 int cmd_info(const options_t *options, int argc, char **argv);
 int cmd_files(const options_t *options, int argc, char **argv);

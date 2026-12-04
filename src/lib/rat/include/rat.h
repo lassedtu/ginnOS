@@ -414,6 +414,15 @@ int rat_upgradable(rat_t *rat, const rat_index_t *index, rat_upgradable_t **item
 int rat_resolve(rat_t *rat, const rat_index_t *index, const char *const *names, int count,
                 rat_step_t **steps_out, int *count_out, rat_error_t *err);
 
+/**
+ * the installed packages that nothing needs now: those marked as a
+ * depend that no package that the person asked for needs, directly or
+ * through other packages. sorted by name.
+ * @param infos_out gets an array to free with rat_infos_free.
+ * @return 0, or -1.
+ */
+int rat_unneeded(rat_t *rat, rat_info_t **infos_out, int *count_out, rat_error_t *err);
+
 /** release an array from rat_resolve. */
 void rat_steps_free(rat_step_t *steps);
 

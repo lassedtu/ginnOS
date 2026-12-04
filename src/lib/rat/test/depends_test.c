@@ -3,8 +3,9 @@
  * @brief the rat tests: packages that need other packages. the depends
  *        field, with good and bad texts; the order of the installs, with
  *        chains, a circle, a missing depend and one that is too old; the
- *        checks of an install; the reason of an install; and the remove
- *        of a package that another package needs.
+ *        checks of an install; the reason of an install; the remove of
+ *        a package that another package needs; and the packages that
+ *        nothing needs.
  */
 
 #include "hosttest.h"
@@ -337,10 +338,71 @@ static void test_remove_needed(void)
     CHECK(!exists(at("root/bin/lib")));
 }
 
+/** the names of rat_unneeded with a space between them */
+static void unneeded_text(char *out, size_t size)
+{
+    rat_t *rat = open_root();
+    rat_info_t *infos;
+    int count;
+    rat_error_t err;
+    out[0] = '\0';
+    CHECK(rat && rat_unneeded(rat, &infos, &count, &err) == 0);
+    size_t used = 0;
+    for (int i = 0; rat && i < count; i++)
+    {
+        used += (size_t)snprintf(out + used, size - used, "%s%s", i ? " " : "", infos[i].name);
+    }
+    rat_infos_free(infos, count);
+    rat_close(rat);
+}
+
+static void test_unneeded(void)
+{
+    static const repo_package_t packages[] = {
+        {"app", "1.0", "lib"},
+        {"lib", "1.0", "base"},
+        {"base", "1.0", NULL},
+        {"old", "1.0", "base"},
+        {"loop-a", "1.0", "loop-b"},
+        {"loop-b", "1.0", "loop-a"},
+    };
+    new_repo_root();
+    make_repo(1, packages, 6);
+    update_root();
+    rat_error_t err;
+    CHECK(install_one("base", RAT_DEPEND, &err) == 0);
+    CHECK(install_one("lib", RAT_DEPEND, &err) == 0);
+    CHECK(install_one("old", RAT_DEPEND, &err) == 0);
+    CHECK(install_one("app", 0, &err) == 0);
+    char text[256];
+    unneeded_text(text, sizeof(text));
+    CHECK(same(text, "old"));
+
+    rat_t *rat = open_root();
+    CHECK(rat_remove(rat, "app", 0, NULL, NULL, &err) == 0);
+    rat_close(rat);
+    unneeded_text(text, sizeof(text));
+    CHECK(same(text, "base lib old"));
+
+    // a package that the person asked for keeps its depends
+    rat = open_root();
+    CHECK(rat_set_reason(rat, "lib", false, &err) == 0);
+    rat_close(rat);
+    unneeded_text(text, sizeof(text));
+    CHECK(same(text, "old"));
+
+    // two depends that need each other, and nothing else needs them
+    CHECK(install_one("loop-a", RAT_DEPEND | RAT_NODEPS, &err) == 0);
+    CHECK(install_one("loop-b", RAT_DEPEND, &err) == 0);
+    unneeded_text(text, sizeof(text));
+    CHECK(same(text, "loop-a loop-b old"));
+}
+
 void test_depends(void)
 {
     test_depends_field();
     test_resolve();
     test_reason();
     test_remove_needed();
+    test_unneeded();
 }
