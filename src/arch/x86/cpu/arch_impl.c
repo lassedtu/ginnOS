@@ -1,4 +1,5 @@
 #include "arch/arch.h"
+#include "arch/arch_cpu.h"
 #include "arch/x86/cpu/io.h"
 #include "arch/x86/cpu/gdt.h"
 #include "arch/x86/cpu/paging.h"
@@ -232,6 +233,20 @@ phys_addr_t arch_translate_in(addr_space_t as, uintptr_t virt)
     return paging_get_physical_in(as, virt);
 }
 
+void arch_cpu_set_base(struct cpu *cpu)
+{
+#ifdef __x86_64__
+    // IA32_GS_BASE is the kernel's while the kernel runs; IA32_KERNEL_GS_BASE
+    // keeps the user's (0) until swapgs exchanges the two at a change of mode
+    uint64_t base = (uint64_t)(uintptr_t)cpu;
+    __asm__ volatile("wrmsr" : : "c"(0xC0000101u), "a"((uint32_t)base),
+                     "d"((uint32_t)(base >> 32)));
+    __asm__ volatile("wrmsr" : : "c"(0xC0000102u), "a"(0u), "d"(0u));
+#else
+    gdt_set_percpu((uint32_t)(uintptr_t)cpu);
+#endif
+}
+
 void arch_set_tls(uintptr_t base)
 {
 #ifdef __x86_64__
@@ -257,6 +272,7 @@ void arch_jump_to_usermode(uintptr_t entry, uintptr_t user_esp)
         "orq $0x200, (%%rsp)\n" /* IF */
         "pushq %2\n"            /* CS */
         "pushq %3\n"            /* RIP */
+        "swapgs\n"              /* the user GS base; the kernel's goes to KERNEL_GS_BASE */
         "iretq\n"
         :
         : "i"(GDT_USER_DATA),
@@ -293,19 +309,6 @@ void arch_jump_to_usermode(uintptr_t entry, uintptr_t user_esp)
 #endif
 
     __builtin_unreachable();
-}
-
-void arch_reload_segments(void)
-{
-    __asm__ volatile(
-        "mov %0, %%ax\n"
-        "mov %%ax, %%ds\n"
-        "mov %%ax, %%es\n"
-        "mov %%ax, %%fs\n"
-        "mov %%ax, %%gs\n"
-        :
-        : "i"(GDT_KERNEL_DATA)
-        : "eax");
 }
 
 uint64_t arch_cycle_count(void)

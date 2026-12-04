@@ -62,7 +62,7 @@ struct tss_entry
 extern void gdt_flush(uint32_t);
 extern void tss_flush(void);
 
-static struct gdt_entry gdt[8];
+static struct gdt_entry gdt[9];
 static struct gdt_ptr gp;
 static struct tss_entry tss;
 
@@ -123,6 +123,9 @@ void gdt_initialize(void)
     /* index 7: user thread-local storage in GS (gdt_set_tls) */
     gdt_set_entry(7, 0, 0xFFFFF, 0xF2, 0xCF);
 
+    /* index 8: the per-CPU data in FS (gdt_set_percpu) */
+    gdt_set_entry(8, 0, 0xFFFFF, 0x92, 0xCF);
+
     gdt_flush((uint32_t)(uintptr_t)&gp);
     tss_flush();
 }
@@ -133,6 +136,12 @@ void gdt_set_tls(uint32_t base)
     // use GS, so the user's stays loaded with this selector
     gdt_set_entry(7, base, 0xFFFFF, 0xF2, 0xCF);
     __asm__ volatile("mov %0, %%gs" : : "r"((uint16_t)GDT_USER_TLS) : "memory");
+}
+
+void gdt_set_percpu(uint32_t base)
+{
+    gdt_set_entry(8, base, 0xFFFFF, 0x92, 0xCF);
+    __asm__ volatile("mov %0, %%fs" : : "r"((uint16_t)GDT_KERNEL_PERCPU) : "memory");
 }
 
 void tss_set_kernel_stack(uintptr_t esp0)
@@ -152,7 +161,7 @@ void tss_install_double_fault(void (*entry)(void), uintptr_t stack_top)
     double_fault_tss.ss = GDT_KERNEL_DATA;
     double_fault_tss.ds = GDT_KERNEL_DATA;
     double_fault_tss.es = GDT_KERNEL_DATA;
-    double_fault_tss.fs = GDT_KERNEL_DATA;
+    double_fault_tss.fs = GDT_KERNEL_PERCPU;
     double_fault_tss.gs = GDT_KERNEL_DATA;
     double_fault_tss.iomap_base = sizeof(double_fault_tss);
 

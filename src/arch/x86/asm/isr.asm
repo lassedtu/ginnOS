@@ -7,7 +7,8 @@ BITS 32
 extern isr_handler
 
 ; kernel data segment selector, must match GDT_KERNEL_DATA in gdt.h.
-%define GDT_KERNEL_DATA 0x10
+%define GDT_KERNEL_DATA   0x10
+%define GDT_KERNEL_PERCPU 0x40 ; cpu/gdt.h: FS points at the cpu_t of the core
 
 
 ; macro for interrupts that do NOT push an error code.
@@ -52,6 +53,7 @@ isr_common:
     mov ax, GDT_KERNEL_DATA ; load kernel data segment selector
     mov ds, ax
     mov es, ax
+    mov ax, GDT_KERNEL_PERCPU ; FS: the per-CPU data (kernel/cpu/cpu.h)
     mov fs, ax
     ; GS is left alone: it holds the user's TLS segment (gdt_set_tls),
     ; and the kernel does not use it
@@ -67,7 +69,10 @@ isr_exit:
     pop eax             ; restore the original data segment selector
     mov ds, ax
     mov es, ax
-    mov fs, ax
+    test byte [esp + 44], 3 ; the CS of the frame (after the registers, vector, error, eip)
+    jz .to_kernel       ; the kernel keeps FS on the per-CPU data
+    mov fs, ax          ; user mode: FS is the user's data segment
+.to_kernel:
 
     popa                ; restore general-purpose registers
     add esp, 8          ; remove interrupt number and error code from stack

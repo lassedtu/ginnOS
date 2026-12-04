@@ -5,10 +5,11 @@
 #include "arch/x86/cpu/gdt.h"
 #include "common/memory.h"
 #include "kernel/assert.h"
+#include "kernel/cpu/cpu.h"
 
 /*
- * locking: the ready queue, ticks_remaining and the current process are
- * shared with the timer interrupt, which calls schedule(). every change to
+ * locking: the ready queue, the core's ticks_remaining and the current
+ * process are shared with the timer interrupt, which calls schedule(). every change to
  * them happens with interrupts masked. schedule() itself must be entered
  * with interrupts masked; each caller that switches away (scheduler_yield,
  * wait_queue_block, the timer's iret) restores its own interrupt state when
@@ -19,9 +20,6 @@
 static process_t *queue_head;
 static process_t *queue_tail;
 static uint32_t queue_count;
-
-// remaining ticks before forcing a context switch.
-static uint32_t ticks_remaining;
 
 // flag: scheduler is active (set after first process is scheduled).
 static int scheduler_active;
@@ -144,7 +142,7 @@ void scheduler_init(void)
     queue_head = NULL;
     queue_tail = NULL;
     queue_count = 0;
-    ticks_remaining = SCHED_TIME_SLICE;
+    cpu_current()->ticks_remaining = SCHED_TIME_SLICE;
     scheduler_active = 0;
 
     // set up the idle process (never goes through process_create)
@@ -219,7 +217,7 @@ static void schedule(void)
         if (current && current != &idle_proc && current->state == PROC_STATE_RUNNING)
         {
             // current is the only runnable process, keep it running
-            ticks_remaining = slice_for(current);
+            cpu_current()->ticks_remaining = slice_for(current);
             return;
         }
 
@@ -238,7 +236,7 @@ static void schedule(void)
     {
         // popped ourselves, no actual switch needed
         next->state = PROC_STATE_RUNNING;
-        ticks_remaining = slice_for(next);
+        cpu_current()->ticks_remaining = slice_for(next);
         return;
     }
 
@@ -257,7 +255,7 @@ static void schedule(void)
     arch_set_tls(next->tls);
 
     // reset time slice
-    ticks_remaining = slice_for(next);
+    cpu_current()->ticks_remaining = slice_for(next);
 
     // the FPU/SSE registers follow the process: the kernel does not use
     // them, so the outgoing program's are still in the CPU here
@@ -296,12 +294,13 @@ void scheduler_tick(void)
         return;
     }
 
-    if (ticks_remaining > 0)
+    cpu_t *cpu = cpu_current();
+    if (cpu->ticks_remaining > 0)
     {
-        ticks_remaining--;
+        cpu->ticks_remaining--;
     }
 
-    if (ticks_remaining == 0)
+    if (cpu->ticks_remaining == 0)
     {
         schedule();
     }
@@ -315,7 +314,7 @@ void scheduler_yield(void)
     }
 
     uint32_t flags = arch_irq_save();
-    ticks_remaining = 0;
+    cpu_current()->ticks_remaining = 0;
     schedule();
     arch_irq_restore(flags);
 }

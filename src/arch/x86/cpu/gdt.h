@@ -47,6 +47,9 @@
 // user thread-local storage, loaded in GS (entry 7, RPL 3)
 #define GDT_USER_TLS 0x3B
 
+// the per-CPU data of the core, loaded in FS in kernel mode (entry 8, RPL 0)
+#define GDT_KERNEL_PERCPU 0x40
+
 #endif
 
 /**
@@ -69,6 +72,13 @@ void tss_set_kernel_stack(uintptr_t esp0);
  * @param base the thread pointer.
  */
 void gdt_set_tls(uint32_t base);
+
+/**
+ * set the base of the per-CPU segment (the cpu_t of the core) and load FS
+ * with it. the interrupt entry loads FS with it again in kernel mode.
+ * @param base the address of the cpu_t.
+ */
+void gdt_set_percpu(uint32_t base);
 #endif
 
 #ifdef __x86_64__
@@ -80,10 +90,6 @@ void gdt_set_tls(uint32_t base);
  * @param stack_top the top of the stack.
  */
 void tss_set_ist(int index, uintptr_t stack_top);
-
-/* the kernel stack pointer for the syscall entry (asm64/syscall.asm). it
- * changes with the TSS RSP0. */
-extern uintptr_t syscall_kernel_rsp;
 
 #else
 

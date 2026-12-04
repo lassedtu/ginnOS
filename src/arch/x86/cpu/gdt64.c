@@ -11,6 +11,7 @@
 
 #include "gdt.h"
 #include "common/memory.h"
+#include "kernel/cpu/cpu.h"
 
 struct gdt_entry
 {
@@ -56,8 +57,6 @@ struct tss64
 static struct gdt_entry gdt[7];
 static struct gdt_ptr gp;
 static struct tss64 tss;
-
-uintptr_t syscall_kernel_rsp;
 
 static void set_entry(int index, uint8_t access, uint8_t flags)
 {
@@ -126,7 +125,7 @@ void gdt_initialize(void)
 void tss_set_kernel_stack(uintptr_t rsp0)
 {
     tss.rsp0 = rsp0;
-    syscall_kernel_rsp = rsp0;
+    cpu_current()->kernel_sp = rsp0; // the syscall entry does not use the TSS
 }
 
 void tss_set_ist(int index, uintptr_t stack_top)

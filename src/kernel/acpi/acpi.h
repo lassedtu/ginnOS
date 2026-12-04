@@ -13,7 +13,7 @@
 #include "common/boot/boot_info.h"
 #include "common/stdint.h"
 
-#define ACPI_MAX_CPUS    16
+#define ACPI_MAX_CPUS    64 // CPU_MAX in kernel/cpu/cpu.h
 #define ACPI_MAX_IOAPICS 4
 #define ACPI_MAX_ISOS    16
 

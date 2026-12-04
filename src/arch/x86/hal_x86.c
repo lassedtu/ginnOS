@@ -7,6 +7,7 @@
 #include "arch/x86/cpu/exception.h"
 #include "arch/x86/cpu/double_fault.h"
 #include "arch/x86/cpu/irq.h"
+#include "kernel/cpu/cpu.h"
 #include "kernel/irq/irq.h"
 #include "drivers/pit/pit.h"
 #include "drivers/keyboard/keyboard.h"
@@ -33,6 +34,11 @@ void hal_initialize(void)
      *                              if the GDT is not loaded, those selectors
      *                              are meaningless and the CPU will fault the
      *                              moment it tries to dispatch an interrupt.
+     *
+     *     cpu_init_boot()       , right after the GDT: points the per-CPU
+     *                              segment (GS on x86_64, FS on i686) at the
+     *                              boot core's cpu_t. the interrupt entries
+     *                              and process_current() use it.
      *
      *  2. idt_initialize()      , loads the IDTR register with the address of
      *                              the 256-entry IDT. the table must be in
@@ -67,6 +73,7 @@ void hal_initialize(void)
      * place before the CPU can deliver the first interrupt.
      */
     gdt_initialize();
+    cpu_init_boot();
     pat_init();
     idt_initialize();
     isr_initialize();
