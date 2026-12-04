@@ -11,8 +11,9 @@ usage: mkindex.py <package folder> <arch> [<sequence>]
 
 The index is a libconf file that librat reads (src/lib/rat/index.c):
 the date, the sequence and the architecture, then one section for each
-package with the fields of its .RATINFO and the file name, size and
-SHA-256 of the file. tools/rat/sign.sh signs it.
+package with the fields of its .RATINFO (depends only when it has one)
+and the file name, size and SHA-256 of the file. tools/rat/sign.sh
+signs it.
 """
 
 import datetime
@@ -85,6 +86,8 @@ def make_index(folder, arch, sequence):
         size, sha = file_facts(os.path.join(folder, file))
         lines = [f"[{info['name']}]"]
         lines += [f"{field} = {info.get(field, '')}" for field in FIELDS]
+        if info.get("depends"):
+            lines.append(f"depends = {info['depends']}")
         lines += [f"file = {file}", f"size = {size}", f"sha256 = {sha}"]
         sections.append("\n".join(lines))
 
