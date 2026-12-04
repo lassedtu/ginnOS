@@ -16,6 +16,7 @@ librat uses zlib, mbedTLS and libcurl from their ports. Without them
 | `archive.c` | reads and checks a package file |
 | `info.c` | the fields of `.RATINFO` and of the index, names and versions |
 | `version.c` | the order of versions |
+| `depends.c` | the order of the installs for a list of names, the checks of the depends, the packages that nothing needs |
 | `db.c`, `query.c` | the database and the queries |
 | `install.c`, `remove.c`, `txn.c` | the changes and their transactions |
 | `index.c` | reads and checks `index.conf` |
@@ -39,7 +40,9 @@ licence = MIT
 installed_size = 223507
 ```
 
-librat refuses GNU and pax headers, hard links, devices, a bad header
+A package that needs other packages also has `depends` (see
+[Make a package](../develop/packages.md#packageconf)). librat refuses
+GNU and pax headers, hard links, devices, a bad header
 checksum, data after the end blocks, and every path or link that breaks
 the rules in [Make a package](../develop/packages.md#what-goes-in-the-package).
 The folder of each path must also be a folder member of the package, so
@@ -53,7 +56,7 @@ The database is in `/var/lib/rat`:
 | Path | Contents |
 | --- | --- |
 | `base.files` | every path of the image, one on each line. The build writes it with `base_files.py` |
-| `installed/<name>/info` | the `.RATINFO` of the package, with `installed` (the UTC time) added |
+| `installed/<name>/info` | the `.RATINFO` of the package, with `installed` (the UTC time) and `reason` added |
 | `installed/<name>/files` | one line for each member: type, mode, SHA-256 or link target, path |
 | `lock` | an `flock` lock that an install or a remove holds |
 | `transaction` | the change in progress, if there is one |
@@ -128,10 +131,51 @@ folder, or an `rmdir` that finds a file, counts as done, because an
 upgrade can put a folder where a file was.
 
 `rat upgrade` uses `rat_upgradable`, which gives each installed package
-that the index has in a newer version. Each package is its own
+that the index has in a newer version, and `rat_resolve`, which adds the
+packages that the new versions need. Each package is its own
 transaction: when one fails, the others that are done stay done. A
 package that fails is tried again after the others, while that makes
 progress, so a file can move from one package to another.
+
+### Depends
+
+`rat_resolve` takes the names that a person gave and the index, and
+gives the installs in order. It walks the `depends` of each package
+depth first and puts each package after the packages that it needs:
+
+- A depend that is installed in a version that is good enough gets no
+  install, and librat does not walk its depends: the install of that
+  package checked them.
+- A depend that is not installed, or is too old, gets the version of the
+  index. When the index does not have the package, or has a version that
+  is too old, the whole resolve fails.
+- Packages that need each other, directly or through others, fail with
+  the circle in the message (`a needs b needs a`): no install order is
+  possible.
+- Each named package gets an install, also when it is installed.
+
+`rat install` and `rat upgrade` do the installs in that order, each in
+its own transaction. `rat install` stops after an install that fails,
+because the next ones can need that package.
+
+`rat_install_file` checks the depends again, with the installed
+packages: each depend must be installed in a version that is good enough,
+and at an upgrade or a downgrade, each installed package that needs this
+one must accept the new version. `rat_remove` refuses a package that an
+installed package needs. `RAT_NODEPS` (`--force`) skips these checks.
+
+The record has `reason = user` for a package that a person named, and
+`reason = depend` for one that rat installed for another package. With
+`RAT_DEPEND`, a new install gets `depend` and an upgrade keeps the
+reason; without it, the reason is `user`. A record without the field
+counts as `user`. `rat install` of a `depend` package that is installed
+in the version of the index changes its reason to `user`
+(`rat_set_reason`).
+
+`rat_unneeded` gives the packages that `rat autoremove` removes: it
+starts from every `user` package, follows the depends, and returns the
+`depend` packages that it did not reach. `rat autoremove` removes them
+with `RAT_NODEPS`, because only packages of the same list need them.
 
 ### Settings files
 
@@ -268,6 +312,9 @@ The repository tests sign indexes with the test key
 `test/keys/test-private.pem` (with `signer.c`) and serve them from a
 `file://` folder. They check a good update and install, a changed index,
 a changed package, an older index, a damaged saved index, a name that is
-not in the index, and an upgrade by name. The tests build mbedTLS for the host from the source
+not in the index, and an upgrade by name. `depends_test.c` checks the
+`depends` field, the order of the installs (chains, a circle, a missing
+depend, a version that is too old), the checks of an install and a
+remove, the reason, and `rat_unneeded`. The tests build mbedTLS for the host from the source
 that the mbedtls port fetched, in `build/host-test/mbedtls`, and use the
 libcurl of the host.

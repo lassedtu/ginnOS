@@ -447,8 +447,8 @@ console. Everything below is implemented and working today.
   `kbdlayout`, `evtest` (print input events), `startde`
 - The network: `dhcp`, `ip`, `host`, `ping`, `fetch`
 - `rat`: the package manager. It installs and upgrades packages by name
-  from a signed index on GitHub Releases, keeps changed settings files,
-  and removes and checks packages
+  from a signed index on GitHub Releases, with the packages that they
+  need, keeps changed settings files, and removes and checks packages
 - `gfetch`: the system at a glance, with Ginnungagap as the logo
 - `ze` (text editor for the console), and the `metaballs`, `gfxdemo` and
   `heimdemo` demos
