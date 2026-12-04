@@ -144,6 +144,7 @@ bool find_directory_entry(ext2_volume_t *volume, uint32_t dir_inode_number, cons
 
             if (entry->rec_len < min_size || entry->rec_len == 0 || offset + entry->rec_len > volume->block_size)
             {
+                ext2_error(volume, "a directory entry has a bad length");
                 return false;
             }
 
@@ -207,6 +208,7 @@ bool append_or_replace_directory_entry(ext2_volume_t *volume, uint32_t parent_in
 
             if (entry->rec_len == 0 || cursor + entry->rec_len > volume->block_size)
             {
+                ext2_error(volume, "a directory entry has a bad length");
                 return false;
             }
 
@@ -364,6 +366,7 @@ bool directory_is_empty(ext2_volume_t *volume, uint32_t inode_number)
 
             if (entry->rec_len < min_size || entry->rec_len == 0 || offset + entry->rec_len > volume->block_size)
             {
+                ext2_error(volume, "a directory entry has a bad length");
                 return false;
             }
 

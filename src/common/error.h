@@ -31,6 +31,7 @@ typedef enum
     KERR_LOOP     = -16, // too many symbolic links in a path
     KERR_NOEXEC   = -17, // not a program the kernel can start
     KERR_FBIG     = -18, // a file would be larger than the filesystem allows
+    KERR_ROFS     = -19, // the filesystem is read-only
 } kerr_t;
 
 /**
