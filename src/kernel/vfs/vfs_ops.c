@@ -182,6 +182,16 @@ kerr_t vfs_truncate(vfs_file_t *file, uint64_t length)
     return fs_truncate(&file->file, length);
 }
 
+kerr_t vfs_fsync(vfs_file_t *file)
+{
+    if (!file || !file->mount)
+    {
+        return KERR_INVAL;
+    }
+
+    return fs_fsync(&file->file);
+}
+
 kerr_t vfs_read_entry(
     vfs_file_t *file,
     fs_dirent_t *entryOut)

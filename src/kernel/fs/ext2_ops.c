@@ -422,6 +422,22 @@ static kerr_t locked_mknod(fs_mount_t *mount, const char *path, uint32_t mode, u
     return err;
 }
 
+/**
+ * ext2 writes each change to the device at once and the block cache writes
+ * through, so only the write cache of the drive can hold data: flush it.
+ * no ext2_lock: the flush changes no ext2 state, and the writes that came
+ * before it are done.
+ */
+static kerr_t ext2_sync_fs(fs_mount_t *mount)
+{
+    return block_device_flush(mount->ext2.disk) ? KERR_OK : KERR_IO;
+}
+
+static kerr_t ext2_fsync(fs_file_t *file)
+{
+    return block_device_flush(file->ext2_file.volume->disk) ? KERR_OK : KERR_IO;
+}
+
 // the ext2 operations table handed to the generic fs layer at mount time.
 static const fs_ops_t ext2_ops = {
     .open = locked_open,
@@ -443,6 +459,8 @@ static const fs_ops_t ext2_ops = {
     .symlink = locked_symlink,
     .link = locked_link,
     .mknod = locked_mknod,
+    .fsync = ext2_fsync,
+    .sync_fs = ext2_sync_fs,
 };
 
 kerr_t ext2_ops_mount(fs_mount_t *mount, block_device_t *device)

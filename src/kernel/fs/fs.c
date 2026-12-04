@@ -205,6 +205,26 @@ kerr_t fs_truncate(fs_file_t *file, uint64_t length)
     return file->ops->truncate(file, length);
 }
 
+kerr_t fs_fsync(fs_file_t *file)
+{
+    if (!file || !file->is_open)
+    {
+        return KERR_INVAL;
+    }
+
+    return file->ops->fsync ? file->ops->fsync(file) : KERR_OK;
+}
+
+kerr_t fs_sync_fs(fs_mount_t *mount)
+{
+    if (!mount || !mount->ops || !mount->ops->sync_fs)
+    {
+        return KERR_OK;
+    }
+
+    return mount->ops->sync_fs(mount);
+}
+
 kerr_t fs_read_entry(fs_file_t *file, fs_dirent_t *entryOut)
 {
     if (!file || !entryOut || !file->is_open)

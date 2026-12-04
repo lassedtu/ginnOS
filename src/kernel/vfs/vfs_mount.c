@@ -214,3 +214,21 @@ kerr_t vfs_mount_root(fs_mount_t *mount)
     // the root mount is just the entry at "/".
     return vfs_mount("/", mount);
 }
+
+kerr_t vfs_sync_all(void)
+{
+    // the sync of a disk can sleep, so it is not done under mount_lock. the
+    // kernel never unmounts, so a mount from vfs_mount_at stays valid.
+    kerr_t result = KERR_OK;
+    char prefix[VFS_PATH_MAX];
+    fs_mount_t *mount;
+    for (uint32_t i = 0; vfs_mount_at(i, prefix, sizeof(prefix), &mount); i++)
+    {
+        kerr_t err = fs_sync_fs(mount);
+        if (kerr_failed(err) && kerr_ok(result))
+        {
+            result = err;
+        }
+    }
+    return result;
+}

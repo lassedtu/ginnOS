@@ -106,8 +106,25 @@ One mutex protects the ext2 driver, so one process uses it at a time.
 
 A cache of 1024 sectors (256 sets, 4 sectors each) is between ext2 and
 the disk. A read uses the cache. A write goes to the disk at once and
-also updates the cache (write through), so the disk always has the
-data.
+also updates the cache (write through), so the kernel keeps no data
+that is not written.
+
+### Sync
+
+A SATA or NVMe drive can keep a write in its own cache before it is on
+the media, and a power cut loses it. `fsync`, `fdatasync` and `sync`
+send a flush command to the drive (FLUSH CACHE EXT on SATA, Flush on
+NVMe) and wait for it. The ATA driver flushes after each write. The
+`reboot` system call syncs before it restarts or turns off the
+machine.
+
+| Call | What it flushes |
+| --- | --- |
+| `fsync(fd)`, `fdatasync(fd)` | the drive of the file. A pipe or a socket gives `EINVAL` |
+| `sync()` | the drive of each mounted file system |
+
+tmpfs, procfs and devfs keep nothing that a power cut can lose, so a
+sync of their files does nothing.
 
 ## devfs
 

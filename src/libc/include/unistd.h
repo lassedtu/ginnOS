@@ -128,10 +128,17 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset);
 ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset);
 
 /**
- * write an open file's data to disk.
- * @return 0, or -1 (errno set).
+ * put an open file's data on the disk, through the write cache of the
+ * drive.
+ * @return 0, or -1 (errno set: EBADF, EINVAL for a pipe or a socket, EIO).
  */
 int fsync(int fd);
+
+/**
+ * as fsync: ext2 writes the inode with the data.
+ * @return 0, or -1 (errno set).
+ */
+int fdatasync(int fd);
 
 /**
  * send SIGALRM to the calling process after a number of seconds.
@@ -458,8 +465,8 @@ char *ttyname(int fd);
 int ttyname_r(int fd, char *buffer, size_t size);
 
 /**
- * make every write reach the disk. ginnOS writes through its cache at
- * once, so there is nothing to wait for.
+ * put the data of every mounted filesystem on the disk, through the write
+ * cache of the drives.
  */
 void sync(void);
 

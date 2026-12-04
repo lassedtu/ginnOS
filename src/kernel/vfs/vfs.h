@@ -234,6 +234,19 @@ uint32_t vfs_write(
 kerr_t vfs_truncate(vfs_file_t *file, uint64_t length);
 
 /**
+ * put the data of an open file on the media (fsync(2)).
+ * @return KERR_OK, or an error code on failure.
+ */
+kerr_t vfs_fsync(vfs_file_t *file);
+
+/**
+ * put the data of every mounted filesystem on the media (sync(2)).
+ * @return KERR_OK, or the error of the first filesystem that failed (the
+ *         others are synced all the same).
+ */
+kerr_t vfs_sync_all(void);
+
+/**
  * read a directory entry from an open directory in the virtual file system.
  * @param file pointer to the vfs_file_t structure representing the open directory.
  * @param entryOut pointer to output directory entry.

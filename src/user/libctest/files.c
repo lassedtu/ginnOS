@@ -2,7 +2,7 @@
  * @file files.c
  * @brief libctest: the calls that name a file relative to an open
  *        directory (openat and the other *at calls), fdopendir, hard
- *        and symbolic links, and file times.
+ *        and symbolic links, file times, and fsync and sync.
  */
 
 #include "libctest.h"
@@ -552,9 +552,34 @@ static void test_chroot(void)
     CHECK(rmdir(top) == 0);
 }
 
+/** fsync, fdatasync and sync, on ext2, tmpfs and a pipe */
+static void test_sync(void)
+{
+    const char *paths[] = {"/libctest-sync", "/tmp/libctest-sync"};
+    for (int i = 0; i < 2; i++)
+    {
+        int fd = open(paths[i], O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        CHECK(fd >= 0 && write(fd, "data", 4) == 4);
+        CHECK(fsync(fd) == 0);
+        CHECK(fdatasync(fd) == 0);
+        close(fd);
+        CHECK(unlink(paths[i]) == 0);
+    }
+    CHECK(fsync(12345) == -1 && errno == EBADF);
+
+    // a pipe has no media
+    int ends[2];
+    CHECK(pipe(ends) == 0);
+    CHECK(fsync(ends[1]) == -1 && errno == EINVAL);
+    close(ends[0]);
+    close(ends[1]);
+    sync();
+}
+
 void test_files(void)
 {
     test_chroot();
+    test_sync();
     check_fifo("");
     check_fifo("/tmp");
     check_device_node("");

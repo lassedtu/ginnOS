@@ -221,6 +221,8 @@ syscall_ret_t sys_access(struct registers *regs);
 syscall_ret_t sys_pread(struct registers *regs);
 syscall_ret_t sys_pwrite(struct registers *regs);
 syscall_ret_t sys_fsync(struct registers *regs);
+syscall_ret_t sys_fdatasync(struct registers *regs);
+syscall_ret_t sys_sync(struct registers *regs);
 
 /* sys_misc.c */
 syscall_ret_t sys_reboot(struct registers *regs);

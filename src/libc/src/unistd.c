@@ -504,6 +504,11 @@ int fsync(int fd)
     return check(_syscall(SYS_FSYNC, fd, 0, 0, 0, 0));
 }
 
+int fdatasync(int fd)
+{
+    return check(_syscall(SYS_FDATASYNC, fd, 0, 0, 0, 0));
+}
+
 int setpgid(pid_t pid, pid_t pgid)
 {
     return check(_syscall(SYS_SETPGID, pid, pgid, 0, 0, 0));
@@ -781,7 +786,7 @@ int sethostname(const char *name, size_t length)
 
 void sync(void)
 {
-    // the block cache writes through: the disk is never behind
+    _syscall(SYS_SYNC, 0, 0, 0, 0, 0);
 }
 
 int daemon(int keep_dir, int keep_files)
