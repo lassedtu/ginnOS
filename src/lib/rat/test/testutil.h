@@ -54,11 +54,19 @@ void ratinfo_text(char *out, size_t size, const char *name, const char *version,
 /** start a package: open it and write .RATINFO */
 gzFile start_package(const char *path, const char *name, const char *version);
 
+/** start_package with a depends field (NULL for none) */
+gzFile start_package_needing(const char *path, const char *name, const char *version,
+                             const char *depends);
+
 /**
  * the package <name>: bin/<name>, a link bin/<name>-link to it, and the
  * folder share/<name> with a document.
  */
 void make_demo(const char *path, const char *name, const char *version);
+
+/** make_demo with a depends field (NULL for none) */
+void make_demo_needing(const char *path, const char *name, const char *version,
+                       const char *depends);
 
 /** write a text file */
 void write_text(const char *path, const char *text);
@@ -92,6 +100,7 @@ typedef struct
 {
     const char *name;
     const char *version;
+    const char *depends; // the depends field, or NULL
 } repo_package_t;
 
 /**

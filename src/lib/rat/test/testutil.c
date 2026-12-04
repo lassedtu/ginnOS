@@ -41,8 +41,19 @@ void ratinfo_text(char *out, size_t size, const char *name, const char *version,
 /** start a package: open it and write .RATINFO */
 gzFile start_package(const char *path, const char *name, const char *version)
 {
-    char info[512];
+    return start_package_needing(path, name, version, NULL);
+}
+
+gzFile start_package_needing(const char *path, const char *name, const char *version,
+                             const char *depends)
+{
+    char info[1024];
     ratinfo_text(info, sizeof(info), name, version, 100000);
+    if (depends)
+    {
+        size_t n = strlen(info);
+        snprintf(info + n, sizeof(info) - n, "depends = %s\n", depends);
+    }
     gzFile gz = tb_open(path);
     tb_member(gz, ".RATINFO", '0', 0644, info, strlen(info), NULL);
     return gz;
@@ -54,7 +65,13 @@ gzFile start_package(const char *path, const char *name, const char *version)
  */
 void make_demo(const char *path, const char *name, const char *version)
 {
-    gzFile gz = start_package(path, name, version);
+    make_demo_needing(path, name, version, NULL);
+}
+
+void make_demo_needing(const char *path, const char *name, const char *version,
+                       const char *depends)
+{
+    gzFile gz = start_package_needing(path, name, version, depends);
     char file[64];
     char link[64];
     char share[64];
@@ -181,9 +198,11 @@ void add_key(const char *name)
 }
 
 /** the index section of a package file in the repository */
-static void section_text(char *out, size_t size, const char *name, const char *version,
+static void section_text(char *out, size_t size, const repo_package_t *package,
                          const char *file)
 {
+    const char *name = package->name;
+    const char *version = package->version;
     char rel[256];
     snprintf(rel, sizeof(rel), "repo/%s", file);
     uint8_t sha[32];
@@ -196,6 +215,11 @@ static void section_text(char *out, size_t size, const char *name, const char *v
              "size = %llu\nsha256 = %s\ninstalled_size = 100000\n"
              "description = A test package\nlicence = MIT\n",
              name, name, version, file, (unsigned long long)file_size, hex);
+    if (package->depends)
+    {
+        size_t n = strlen(out);
+        snprintf(out + n, size - n, "depends = %s\n", package->depends);
+    }
 }
 
 /** write the index text and its signature into the repository */
@@ -227,9 +251,9 @@ void make_repo(unsigned sequence, const repo_package_t *packages, int count)
         char rel[160];
         snprintf(file, sizeof(file), "%s-%s-1-any.rat", packages[i].name, packages[i].version);
         snprintf(rel, sizeof(rel), "repo/%s", file);
-        make_demo(at(rel), packages[i].name, packages[i].version);
+        make_demo_needing(at(rel), packages[i].name, packages[i].version, packages[i].depends);
         char section[1024];
-        section_text(section, sizeof(section), packages[i].name, packages[i].version, file);
+        section_text(section, sizeof(section), &packages[i], file);
         used += snprintf(text + used, sizeof(text) - (size_t)used, "\n%s", section);
     }
     sign_index(text);

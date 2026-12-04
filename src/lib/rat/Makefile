@@ -1,6 +1,6 @@
 LIB  := rat
-SRCS := archive.c db.c download.c index.c info.c install.c open.c query.c remove.c repo.c \
-        signature.c txn.c util.c version.c
+SRCS := archive.c db.c depends.c download.c index.c info.c install.c open.c query.c remove.c \
+        repo.c signature.c txn.c util.c version.c
 LIBS := conf
 
 # zlib, mbedtls and curl come from their ports in the sysroot. without

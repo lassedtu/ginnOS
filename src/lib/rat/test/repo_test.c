@@ -69,7 +69,7 @@ static bool cache_empty(void)
 
 static void test_update_and_install(void)
 {
-    static const repo_package_t packages[] = {{"demo", "1.0"}, {"tool", "2.0"}};
+    static const repo_package_t packages[] = {{"demo", "1.0", NULL}, {"tool", "2.0", NULL}};
     make_repo(3, packages, 2);
     new_repo_root();
     rat_error_t err;
@@ -102,7 +102,7 @@ static void test_update_and_install(void)
 
 static void test_bad_repository(void)
 {
-    static const repo_package_t packages[] = {{"demo", "1.0"}};
+    static const repo_package_t packages[] = {{"demo", "1.0", NULL}};
     make_repo(5, packages, 1);
     new_repo_root();
     rat_error_t err;
@@ -162,7 +162,7 @@ static void test_bad_repository(void)
 
 static void test_cache(void)
 {
-    static const repo_package_t packages[] = {{"demo", "1.0"}};
+    static const repo_package_t packages[] = {{"demo", "1.0", NULL}};
     make_repo(1, packages, 1);
     new_repo_root();
     rat_error_t err;
@@ -246,9 +246,10 @@ static void upgradable_text(char *out, size_t size)
 
 static void test_upgrade_by_name(void)
 {
-    static const repo_package_t first[] = {{"alpha", "1.0"}, {"beta", "1.0"}};
-    static const repo_package_t second[] = {{"alpha", "2.0"}, {"beta", "1.0"}, {"gamma", "1.0"}};
-    static const repo_package_t third[] = {{"alpha", "1.5"}};
+    static const repo_package_t first[] = {{"alpha", "1.0", NULL}, {"beta", "1.0", NULL}};
+    static const repo_package_t second[] = {
+        {"alpha", "2.0", NULL}, {"beta", "1.0", NULL}, {"gamma", "1.0", NULL}};
+    static const repo_package_t third[] = {{"alpha", "1.5", NULL}};
     make_repo(10, first, 2);
     new_repo_root();
     rat_error_t err;

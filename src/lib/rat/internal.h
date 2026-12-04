@@ -292,6 +292,20 @@ int rat_index_parse(const char *text, const char *arch, rat_index_t *index, rat_
 void rat_remote_clear(rat_remote_t *remote);
 
 /**
+ * check that the depends of a package are installed, in a version that
+ * is good enough.
+ * @return 0, or -1 with the first missing depend in err.
+ */
+int rat_check_depends(rat_t *rat, const rat_info_t *info, rat_error_t *err);
+
+/**
+ * check that the installed packages can use a new version of a package:
+ * each depend on it is satisfied by the version of info.
+ * @return 0, or -1 with the first package that cannot use it in err.
+ */
+int rat_check_dependents(rat_t *rat, const rat_info_t *info, rat_error_t *err);
+
+/**
  * download a URL into a file. only https and file URLs are used, and a
  * redirect must go to https. on a failure the file is removed.
  * @param max_size the largest file that is accepted.

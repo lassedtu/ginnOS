@@ -1,7 +1,7 @@
 TEST         := rat
 SRCS         := rat_test.c depends_test.c index_test.c repo_test.c signature_test.c signer.c tarball.c \
                 testutil.c upgrade_test.c version_test.c
-LIB_SRCS     := $(addprefix ../,archive.c db.c download.c index.c info.c install.c open.c \
+LIB_SRCS     := $(addprefix ../,archive.c db.c depends.c download.c index.c info.c install.c open.c \
                 query.c remove.c repo.c signature.c txn.c util.c version.c) ../../../libc/src/sha2.c
 LIBS         := conf
 

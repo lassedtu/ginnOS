@@ -135,6 +135,14 @@ typedef struct
     const rat_remote_t *remote; // the newer version, in the index
 } rat_upgradable_t;
 
+/** a package that rat_resolve puts in the order of the installs */
+typedef struct
+{
+    const rat_remote_t *remote; // the version of the index, which the step installs
+    bool installed;             // another version is installed now
+    bool as_depend;             // no name of the list asked for it: only other packages need it
+} rat_step_t;
+
 /** an open root folder */
 typedef struct rat rat_t;
 
@@ -153,6 +161,13 @@ typedef void (*rat_progress_t)(void *context, const char *file, uint64_t done, u
 
 /** rat_install_file: replace an installed package with an older version */
 #define RAT_DOWNGRADE 0x2
+
+/**
+ * rat_install_file: do not check the depends. without it, a package
+ * whose depends are not installed is refused, and so is a version that
+ * an installed package cannot use.
+ */
+#define RAT_NODEPS 0x4
 
 /**
  * open a root folder.
@@ -197,7 +212,7 @@ void rat_package_free(rat_package_t *package);
  * installed, upgrade it: the files of the old version that the new one
  * does not have go, in the same change. the same version is refused.
  * @param flags RAT_FORCE, RAT_DOWNGRADE (accept an older version than
- *        the installed one), or 0.
+ *        the installed one), RAT_NODEPS, or 0.
  * @param note gets a line for each thing the person must know (may be NULL).
  * @return 0, or -1 with nothing changed.
  */
@@ -346,7 +361,7 @@ int rat_index_load(rat_t *rat, rat_index_t *index, rat_error_t *err);
  * rat_install_file does. the file leaves the cache after the install.
  * a package that has the version of the index is refused before the
  * download.
- * @param flags RAT_FORCE, RAT_DOWNGRADE, or 0.
+ * @param flags RAT_FORCE, RAT_DOWNGRADE, RAT_NODEPS, or 0.
  * @param note gets the notes of the install (may be NULL).
  * @param progress gets the progress of the download (may be NULL).
  * @param context goes to note and to progress.
@@ -364,6 +379,24 @@ int rat_install_name(rat_t *rat, const char *name, unsigned flags, rat_note_t no
  */
 int rat_upgradable(rat_t *rat, const rat_index_t *index, rat_upgradable_t **items_out,
                    int *count_out, rat_error_t *err);
+
+/**
+ * the installs that put packages of the index on the root, with the
+ * packages that they need: each package comes after the packages that
+ * it needs. a depend that an installed version satisfies gets no step.
+ * a named package always gets a step, also when it is installed.
+ * @param names the packages that the person asked for.
+ * @param steps_out gets an array to free with rat_steps_free; its remote
+ *        pointers point into the index, so free it first.
+ * @return 0, or -1: a name or a depend that the index does not have, a
+ *         version in the index that is too old, or packages that need
+ *         each other in a circle.
+ */
+int rat_resolve(rat_t *rat, const rat_index_t *index, const char *const *names, int count,
+                rat_step_t **steps_out, int *count_out, rat_error_t *err);
+
+/** release an array from rat_resolve. */
+void rat_steps_free(rat_step_t *steps);
 
 /** release an array from rat_upgradable. */
 void rat_upgradables_free(rat_upgradable_t *items, int count);

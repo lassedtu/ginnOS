@@ -452,6 +452,12 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
     {
         goto clean_package;
     }
+    if (!(flags & RAT_NODEPS) &&
+        (rat_check_depends(rat, &package.info, err) != 0 ||
+         (old.installed && rat_check_dependents(rat, &package.info, err) != 0)))
+    {
+        goto clean_package;
+    }
     for (int i = 0; i < package.count; i++)
     {
         bool replaced;
