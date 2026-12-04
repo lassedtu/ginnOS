@@ -87,6 +87,22 @@ rat_t *open_root(void);
 /** install a package file, with the notes in notes (may be NULL) */
 int install(rat_t *rat, const char *file, unsigned flags, notes_t *notes, rat_error_t *err);
 
+/** a package of the test repository */
+typedef struct
+{
+    const char *name;
+    const char *version;
+} repo_package_t;
+
+/**
+ * a new repository in the work folder (repo/): a make_demo package for
+ * each item, and an index with the sequence that the test key signs.
+ */
+void make_repo(unsigned sequence, const repo_package_t *packages, int count);
+
+/** new_root, with the test key and a repos.conf for the repository */
+void new_repo_root(void);
+
 /** the test groups of the other test files; main in rat_test.c runs them */
 void test_signatures(void);
 void test_index(void);

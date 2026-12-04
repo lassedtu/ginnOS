@@ -7,6 +7,7 @@
 
 #include "hosttest.h"
 #include "internal.h"
+#include "signer.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -177,4 +178,69 @@ void add_key(const char *name)
         write_text(at(rel), text);
         free(text);
     }
+}
+
+/** the index section of a package file in the repository */
+static void section_text(char *out, size_t size, const char *name, const char *version,
+                         const char *file)
+{
+    char rel[256];
+    snprintf(rel, sizeof(rel), "repo/%s", file);
+    uint8_t sha[32];
+    uint64_t file_size = 0;
+    CHECK(rat_sha256_file(at(rel), sha, &file_size) == 0);
+    char hex[65];
+    rat_hex(sha, hex);
+    snprintf(out, size,
+             "[%s]\nname = %s\nversion = %s\nrelease = 1\narch = any\nfile = %s\n"
+             "size = %llu\nsha256 = %s\ninstalled_size = 100000\n"
+             "description = A test package\nlicence = MIT\n",
+             name, name, version, file, (unsigned long long)file_size, hex);
+}
+
+/** write the index text and its signature into the repository */
+static void sign_index(const char *text)
+{
+    write_text(at("repo/index.conf"), text);
+    uint8_t signature[SIGNER_MAX];
+    size_t n = signer_sign(source_path("keys/test-private.pem"), text, strlen(text), signature);
+    CHECK(n > 0);
+    FILE *f = fopen(at("repo/index.conf.sig"), "wb");
+    if (f)
+    {
+        fwrite(signature, 1, n, f);
+        fclose(f);
+    }
+}
+
+void make_repo(unsigned sequence, const repo_package_t *packages, int count)
+{
+    rat_remove_tree(at("repo"));
+    mkdir(at("repo"), 0755);
+    char text[8192];
+    int used = snprintf(text, sizeof(text), "generated = 2026-12-02\nsequence = %u\narch = " ARCH
+                                            "\n",
+                        sequence);
+    for (int i = 0; i < count; i++)
+    {
+        char file[128];
+        char rel[160];
+        snprintf(file, sizeof(file), "%s-%s-1-any.rat", packages[i].name, packages[i].version);
+        snprintf(rel, sizeof(rel), "repo/%s", file);
+        make_demo(at(rel), packages[i].name, packages[i].version);
+        char section[1024];
+        section_text(section, sizeof(section), packages[i].name, packages[i].version, file);
+        used += snprintf(text + used, sizeof(text) - (size_t)used, "\n%s", section);
+    }
+    sign_index(text);
+}
+
+void new_repo_root(void)
+{
+    new_root();
+    rat_mkdirs(at("root/" RAT_KEYS_DIR), 0755);
+    add_key("test-public.pem");
+    char text[1024];
+    snprintf(text, sizeof(text), "[" ARCH "]\nurl = file://%s/\n", at("repo"));
+    write_text(at("root/etc/rat/repos.conf"), text);
 }
