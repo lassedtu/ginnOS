@@ -522,23 +522,49 @@ static int keep_named(rat_t *rat, const rat_index_t *index, rat_upgradable_t *it
     return kept;
 }
 
-/** show the upgrades and their download size, and ask. @return true to go on */
-static bool confirm(const options_t *options, const rat_upgradable_t *items, int count)
+/**
+ * show the upgrades, the new packages that they need, and the download
+ * size, and ask.
+ * @return true to go on.
+ */
+static bool confirm(rat_t *rat, const options_t *options, const rat_step_t *steps, int count)
 {
     uint64_t download = 0;
     int name_width = 4;
+    int upgrades = 0;
     for (int i = 0; i < count; i++)
     {
-        int n = (int)strlen(items[i].installed.name);
+        int n = (int)strlen(steps[i].remote->info.name);
         name_width = n > name_width ? n : name_width;
-        download += items[i].remote->size;
+        download += steps[i].remote->size;
+        upgrades += steps[i].installed;
     }
-    printf("%d %s to upgrade:\n", count, count == 1 ? "package" : "packages");
+    printf("%d %s to upgrade:\n", upgrades, upgrades == 1 ? "package" : "packages");
     for (int i = 0; i < count; i++)
     {
-        printf("  %-*s  %s-%ld -> %s-%ld\n", name_width, items[i].installed.name,
-               items[i].installed.version, items[i].installed.release,
-               items[i].remote->info.version, items[i].remote->info.release);
+        const rat_info_t *remote = &steps[i].remote->info;
+        rat_info_t old;
+        if (steps[i].installed && installed_before(rat, remote->name, &old))
+        {
+            printf("  %-*s  %s-%ld -> %s-%ld\n", name_width, remote->name, old.version,
+                   old.release, remote->version, remote->release);
+            rat_info_free(&old);
+        }
+    }
+    if (upgrades < count)
+    {
+        printf("%d new %s that %s:\n", count - upgrades,
+               count - upgrades == 1 ? "package" : "packages",
+               upgrades == 1 ? "it needs" : "they need");
+        for (int i = 0; i < count; i++)
+        {
+            const rat_info_t *remote = &steps[i].remote->info;
+            if (!steps[i].installed)
+            {
+                printf("  %-*s  %s-%ld\n", name_width, remote->name, remote->version,
+                       remote->release);
+            }
+        }
     }
     char size[32];
     out_size(download, size, sizeof(size));
@@ -547,14 +573,15 @@ static bool confirm(const options_t *options, const rat_upgradable_t *items, int
 }
 
 /**
- * upgrade the packages, each in its own change. a package that fails is
- * tried again after the others, while that makes progress: a file can
- * move from one package to another, and the package that drops it must
- * go first.
- * @return the number of packages that failed.
+ * do the steps, each in its own change, with RAT_DEPEND: an upgrade
+ * keeps the mark of the package, and a new package is a depend. a step
+ * that fails is tried again after the others, while that makes
+ * progress: a file can move from one package to another, and the
+ * package that drops it must go first.
+ * @return the number of steps that failed.
  */
 static int upgrade_all(rat_t *rat, const options_t *options, const rat_index_t *index,
-                       const rat_upgradable_t *items, int count)
+                       const rat_step_t *steps, int count)
 {
     bool done[count > 0 ? count : 1];
     rat_error_t errors[count > 0 ? count : 1];
@@ -566,9 +593,8 @@ static int upgrade_all(rat_t *rat, const options_t *options, const rat_index_t *
         progress = false;
         for (int i = 0; i < count; i++)
         {
-            if (!done[i] &&
-                install_name_quiet(rat, options, index, items[i].installed.name, RAT_DEPEND,
-                                   &errors[i]) == 0)
+            if (!done[i] && install_name_quiet(rat, options, index, steps[i].remote->info.name,
+                                               RAT_DEPEND, &errors[i]) == 0)
             {
                 done[i] = true;
                 left--;
@@ -580,14 +606,16 @@ static int upgrade_all(rat_t *rat, const options_t *options, const rat_index_t *
     {
         if (!done[i])
         {
-            out_error("cannot upgrade %s: %s", items[i].installed.name, errors[i].message);
+            out_error("cannot %s %s: %s", steps[i].installed ? "upgrade" : "install",
+                      steps[i].remote->info.name, errors[i].message);
         }
     }
     return left;
 }
 
 /**
- * show the upgrades, ask, and do them.
+ * find the packages that the upgrades need, show everything, ask, and
+ * do it.
  * @param all true when the person gave no names.
  * @return the exit status.
  */
@@ -602,14 +630,34 @@ static int run_upgrades(rat_t *rat, const options_t *options, const rat_index_t 
         }
         return EXIT_OK;
     }
-    if (!confirm(options, items, count))
+    const char *names[count];
+    for (int i = 0; i < count; i++)
     {
-        printf("Nothing was changed.\n");
+        names[i] = items[i].installed.name;
+    }
+    rat_step_t *steps;
+    int step_count;
+    rat_error_t err;
+    if (rat_resolve(rat, index, names, count, &steps, &step_count, &err) != 0)
+    {
+        out_error("cannot upgrade: %s", err.message);
         return EXIT_FAILED;
     }
-    fflush(stdout); // the list comes before the notes of the changes, on stderr
-    warn_if_in_ram(rat);
-    return upgrade_all(rat, options, index, items, count) == 0 ? EXIT_OK : EXIT_FAILED;
+    int status = EXIT_OK;
+    if (!confirm(rat, options, steps, step_count))
+    {
+        printf("Nothing was changed.\n");
+        status = EXIT_FAILED;
+    }
+    else
+    {
+        fflush(stdout); // the list comes before the notes of the changes, on stderr
+        warn_if_in_ram(rat);
+        status = upgrade_all(rat, options, index, steps, step_count) == 0 ? EXIT_OK
+                                                                           : EXIT_FAILED;
+    }
+    rat_steps_free(steps);
+    return status;
 }
 
 int cmd_upgrade(const options_t *options, int argc, char **argv)
