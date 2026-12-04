@@ -49,6 +49,12 @@ bool read_block(ext2_volume_t *volume, uint32_t block, void *out)
         return false;
     }
 
+    if (block >= volume->block_count)
+    {
+        ext2_error(volume, "a block number is past the end of the volume");
+        return false;
+    }
+
     lba = block * volume->sectors_per_block;
     return block_device_read(volume->disk, lba, (uint8_t)volume->sectors_per_block, out);
 }
@@ -140,6 +146,12 @@ bool write_block(ext2_volume_t *volume, uint32_t block, const void *in)
 {
     if (!volume || !volume->disk || !in || volume->sectors_per_block == 0)
     {
+        return false;
+    }
+
+    if (block >= volume->block_count)
+    {
+        ext2_error(volume, "a block number is past the end of the volume");
         return false;
     }
 

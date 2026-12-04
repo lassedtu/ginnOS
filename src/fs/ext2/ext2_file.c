@@ -89,13 +89,10 @@ static bool read_directory_entry(ext2_file_t *file, ext2_directory_entry_t *entr
         }
 
         entry = (ext2_dir_entry_t *)(file->volume->buf_block + block_offset);
-        if (entry->rec_len == 0 || block_offset + entry->rec_len > block_size)
+        if (entry->rec_len == 0 || block_offset + entry->rec_len > block_size ||
+            entry->rec_len < header_size)
         {
-            return false;
-        }
-
-        if (entry->rec_len < header_size)
-        {
+            ext2_error(file->volume, "a directory entry has a bad length");
             return false;
         }
 

@@ -112,6 +112,7 @@ kerr_t find_in_directory(ext2_volume_t *volume, uint32_t dir_inode_number, const
 
             if (entry->rec_len < min_size || entry->rec_len == 0 || offset + entry->rec_len > volume->block_size)
             {
+                ext2_error(volume, "a directory entry has a bad length");
                 return KERR_IO;
             }
 
@@ -262,6 +263,12 @@ kerr_t ext2_read_inode(ext2_volume_t *volume, uint32_t inode_number, ext2_inode_
         return KERR_INVAL;
     }
 
+    if (inode_number > volume->inode_count)
+    {
+        ext2_error(volume, "an inode number is past the end of the volume");
+        return KERR_IO;
+    }
+
     zero_based = inode_number - 1u;
     group = zero_based / volume->inodes_per_group;
     index = zero_based % volume->inodes_per_group;
@@ -324,6 +331,7 @@ kerr_t ext2_list_directory(ext2_volume_t *volume, uint32_t inode_number)
 
             if (entry->rec_len < min_size || entry->rec_len == 0 || offset + entry->rec_len > volume->block_size)
             {
+                ext2_error(volume, "a directory entry has a bad length");
                 return KERR_IO;
             }
 
