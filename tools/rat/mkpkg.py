@@ -209,8 +209,11 @@ def make_package(port_dir, port_root, arch, out_dir):
     ).encode()
 
     os.makedirs(out_dir, exist_ok=True)
+    # an older file of this package only: a version has no '-', so the
+    # file of "hello-lib" does not match "hello"
+    own = re.compile(re.escape(name) + r"-[0-9A-Za-z.+~_]+-[0-9]+-" + re.escape(arch) + r"\.rat")
     for old in os.listdir(out_dir):
-        if old.startswith(name + "-") and old.endswith(f"-{arch}.rat"):
+        if own.fullmatch(old):
             os.remove(os.path.join(out_dir, old))
     path = os.path.join(out_dir, f"{name}-{version}-{int(release)}-{arch}.rat")
     temp = path + ".new"
