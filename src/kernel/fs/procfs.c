@@ -31,6 +31,7 @@
  *   /proc/audio         the sound device and its counters
  *   /proc/net           the network interfaces and their counters
  *   /proc/cpuinfo       the cores that run
+ *   /proc/stat          the time of each core: user, nice, system, idle
  *   /proc/<pid>/status  a process's name, state, parent and resources
  *   /proc/self          the calling process's directory
  *
@@ -63,9 +64,9 @@ typedef struct
 } procfs_node_t;
 
 // the files of the root that are not process directories
-static const char *const root_files[] = {"meminfo", "uptime", "pci",  "interrupts", "audio",
-                                         "net",     "mounts", "self", "cpuinfo"};
-#define ROOT_FILE_COUNT 9
+static const char *const root_files[] = {"meminfo", "uptime", "pci",     "interrupts", "audio",
+                                         "net",     "mounts", "self",    "cpuinfo",    "stat"};
+#define ROOT_FILE_COUNT 10
 
 /*
  * the kernel's formatter writes one character at a time to a function
@@ -200,6 +201,30 @@ static bool make_text(procfs_node_t *node, const char *name, uint32_t pid)
                    model);
         }
     }
+    else if (strcmp(name, "stat") == 0)
+    {
+        // as Linux: the ticks of all cores, then a line for each core, in
+        // user, nice, system and idle. the columns that ginnOS does not count
+        // (iowait to guest_nice) are 0
+        cpu_times_t all = {0, 0, 0, 0};
+        for (uint32_t i = 0; i < cpu_count; i++)
+        {
+            all.user += cpus[i].times.user;
+            all.nice += cpus[i].times.nice;
+            all.system += cpus[i].times.system;
+            all.idle += cpus[i].times.idle;
+        }
+        FORMAT("cpu  %llu %llu %llu %llu 0 0 0 0 0 0\n", (unsigned long long)all.user,
+               (unsigned long long)all.nice, (unsigned long long)all.system,
+               (unsigned long long)all.idle);
+        for (uint32_t i = 0; i < cpu_count; i++)
+        {
+            const cpu_times_t *t = &cpus[i].times;
+            FORMAT("cpu%u %llu %llu %llu %llu 0 0 0 0 0 0\n", i, (unsigned long long)t->user,
+                   (unsigned long long)t->nice, (unsigned long long)t->system,
+                   (unsigned long long)t->idle);
+        }
+    }
     else if (strcmp(name, "interrupts") == 0)
     {
         // the device, the mode, the vector or IRQ line, the count, the core
@@ -310,7 +335,8 @@ static kerr_t resolve(const char *path, procfs_node_t *node)
     if (*rest != '\0' || (strcmp(path, "meminfo") != 0 && strcmp(path, "uptime") != 0 &&
                            strcmp(path, "pci") != 0 && strcmp(path, "interrupts") != 0 &&
                            strcmp(path, "audio") != 0 && strcmp(path, "net") != 0 &&
-                           strcmp(path, "mounts") != 0 && strcmp(path, "cpuinfo") != 0))
+                           strcmp(path, "mounts") != 0 && strcmp(path, "cpuinfo") != 0 &&
+                           strcmp(path, "stat") != 0))
     {
         return KERR_NOENT;
     }
