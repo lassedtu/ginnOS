@@ -62,6 +62,7 @@
 #include "kernel/cmdline.h"
 #include "kernel/memory/tlb.h"
 #include "kernel/cpu/cpu.h"
+#include "kernel/irq/irq.h"
 #include "arch/arch_cpu.h"
 #include "usermode/usermode.h"
 
@@ -348,6 +349,7 @@ void kernel_main(boot_info_t *boot)
     // the other cores; the start sequence waits with PIT channel 2, not
     // with the timer interrupt
     smp_init();
+    irq_spread();
 
     const char *root_name = NULL;
     block_device_t *root_device = find_root_device(boot, &root_name);

@@ -4,6 +4,7 @@
 #include "arch/x86/cpu/isr.h"
 #include "arch/x86/cpu/pic.h"
 #include "arch/x86/cpu/apic.h"
+#include "kernel/cpu/cpu.h"
 
 /**
  * @file arch_irq_x86.c
@@ -95,6 +96,15 @@ void arch_irq_ack(uint32_t irq)
     {
         pic_send_eoi((int)irq);
     }
+}
+
+bool arch_irq_set_cpu(uint32_t irq, uint32_t cpu)
+{
+    if (!apic_active() || cpu >= cpu_count)
+    {
+        return false;
+    }
+    return apic_set_irq_dest(irq, (uint8_t)cpus[cpu].apic_id);
 }
 
 bool irq_line_wanted(uint32_t irq)

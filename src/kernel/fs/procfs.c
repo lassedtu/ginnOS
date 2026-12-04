@@ -202,12 +202,12 @@ static bool make_text(procfs_node_t *node, const char *name, uint32_t pid)
     }
     else if (strcmp(name, "interrupts") == 0)
     {
-        // the device, the mode, the vector or IRQ line, the count
+        // the device, the mode, the vector or IRQ line, the count, the core
         pci_irq_info_t irq;
         for (uint32_t i = 0; pci_irq_info(i, &irq); i++)
         {
-            FORMAT("%s\t%s\t%u\t%u\n", irq.name, pci_irq_mode_name(irq.mode), irq.number,
-                   irq.count);
+            FORMAT("%s\t%s\t%u\t%u\t%u\n", irq.name, pci_irq_mode_name(irq.mode), irq.number,
+                   irq.count, irq.cpu);
         }
     }
     else

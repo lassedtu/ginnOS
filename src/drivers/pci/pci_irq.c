@@ -48,6 +48,9 @@ typedef struct
     pci_irq_mode_t mode;
     uint32_t number;
     volatile uint32_t count;
+    pci_device_t *dev;
+    volatile uint32_t *msix_entry; // entry 0 of the MSI-X table (MSI-X)
+    uint32_t cpu;                  // the core that gets the message (MSI, MSI-X)
 } record_t;
 
 static record_t records[PCI_IRQ_MAX];
@@ -132,6 +135,7 @@ static bool setup_msix(pci_device_t *dev, record_t *record)
 
     record->mode = PCI_IRQ_MSIX;
     record->number = data;
+    record->msix_entry = entry;
     return true;
 }
 
@@ -210,6 +214,9 @@ pci_irq_mode_t pci_irq_attach(pci_device_t *dev, device_irq_handler_t handler, v
     record->name = name;
     record->mode = PCI_IRQ_NONE;
     record->count = 0;
+    record->dev = dev;
+    record->msix_entry = NULL;
+    record->cpu = 0;
 
     // the record must be visible to the INTx dispatcher before the line
     // can fire
@@ -243,6 +250,44 @@ bool pci_irq_info(uint32_t index, pci_irq_info_t *info)
     info->mode = records[index].mode;
     info->number = records[index].number;
     info->count = records[index].count;
+    info->cpu = records[index].mode == PCI_IRQ_INTX ? irq_line_cpu(records[index].number)
+                                                    : records[index].cpu;
+    return true;
+}
+
+bool pci_irq_set_cpu(uint32_t index, uint32_t cpu)
+{
+    if (index >= record_count)
+    {
+        return false;
+    }
+
+    // the vector in the message data is the same on each core, so only the
+    // address changes
+    record_t *record = &records[index];
+    uint64_t address = arch_msi_address(cpu);
+    if (record->mode == PCI_IRQ_MSIX)
+    {
+        // the device keeps a message that comes while the entry is masked,
+        // and sends it after the unmask
+        volatile uint32_t *entry = record->msix_entry;
+        uint32_t control = mmio_read32(&entry[3]);
+        mmio_write32(&entry[3], control | MSIX_VECTOR_MASKED);
+        mmio_write32(&entry[0], (uint32_t)address);
+        mmio_write32(&entry[1], (uint32_t)(address >> 32));
+        mmio_write32(&entry[3], control & ~MSIX_VECTOR_MASKED);
+    }
+    else if (record->mode == PCI_IRQ_MSI)
+    {
+        // one 32-bit write: a message goes to the old core or to the new one.
+        // the high half of the address stays 0
+        pci_write32(record->dev, record->dev->msi_offset + MSI_ADDRESS_LOW, (uint32_t)address);
+    }
+    else
+    {
+        return false; // an INTx line moves with irq_set_cpu()
+    }
+    record->cpu = cpu;
     return true;
 }
 

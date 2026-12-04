@@ -58,6 +58,15 @@ uint8_t apic_id(void);
 void apic_set_irq_level(uint32_t irq);
 
 /**
+ * send the I/O APIC entry of an ISA IRQ to a local APIC (physical
+ * destination mode).
+ * @param irq the ISA IRQ (0 to 15).
+ * @param lapic_id the id of the local APIC of the core.
+ * @return false if the IRQ has no I/O APIC entry.
+ */
+bool apic_set_irq_dest(uint32_t irq, uint8_t lapic_id);
+
+/**
  * set up the local APIC of a core other than the boot core: turn it on,
  * mask LINT0, LINT1 and the error interrupt, and start its timer on
  * LOCAL_TIMER_VECTOR at the rate the boot core measured (if the boot core

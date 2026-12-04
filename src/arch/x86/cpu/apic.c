@@ -7,7 +7,8 @@
  * a register, IOWIN reads or writes it. its redirection table has one
  * 64-bit entry per global system interrupt (GSI).
  *
- * the boot core routes the I/O APIC interrupts to itself. each other core
+ * the boot core routes the I/O APIC interrupts to itself; irq_spread()
+ * moves them to the other cores after they start. each other core
  * sets up its own local APIC when it starts (apic_init_ap), with a timer
  * on LOCAL_TIMER_VECTOR at the rate the boot core measured.
  */
@@ -462,6 +463,23 @@ void apic_set_irq_level(uint32_t irq)
     uint32_t flags = spin_lock_irqsave(&ioapic_lock);
     ioapic_write(ioapic, reg, ioapic_read(ioapic, reg) | REDIR_LEVEL);
     spin_unlock_irqrestore(&ioapic_lock, flags);
+}
+
+bool apic_set_irq_dest(uint32_t irq, uint8_t lapic_id)
+{
+    if (irq >= 16 || !isa_routes[irq].ioapic)
+    {
+        return false;
+    }
+
+    // the destination is in the high half of the entry; the vector and the
+    // mask in the low half do not change
+    ioapic_t *ioapic = isa_routes[irq].ioapic;
+    uint32_t reg = IOAPIC_REDTBL + isa_routes[irq].index * 2 + 1;
+    uint32_t flags = spin_lock_irqsave(&ioapic_lock);
+    ioapic_write(ioapic, reg, (uint32_t)lapic_id << 24);
+    spin_unlock_irqrestore(&ioapic_lock, flags);
+    return true;
 }
 
 bool apic_init_ap(void)
