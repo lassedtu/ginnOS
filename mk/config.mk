@@ -18,7 +18,7 @@ ifeq ($(ARCH),i686)
   # Apple Silicon / arm64 host, i386 runs under TCG software emulation (no HVF
   # for i386 on ARM), so these only soften the emulation cost. override with
   # e.g. `make run QEMU_FLAGS=...`.
-  QEMU_FLAGS  ?= -m 512 -cpu max -accel tcg,tb-size=256 $(QEMU_VGA_FLAGS)
+  QEMU_FLAGS  ?= -m 512 -cpu max -smp $(QEMU_SMP) -accel tcg,tb-size=256 $(QEMU_VGA_FLAGS)
   ASM_FORMAT  := elf32
   ASM_BIN_FMT := bin
 else ifeq ($(ARCH),x86_64)
@@ -32,7 +32,7 @@ else ifeq ($(ARCH),x86_64)
   # registers are the user program's)
   KERNEL_ARCH_CFLAGS := -mcmodel=kernel -mno-red-zone -mgeneral-regs-only
   QEMU        := qemu-system-x86_64
-  QEMU_FLAGS  ?= -m 512 -cpu max -accel tcg,tb-size=256 $(QEMU_VGA_FLAGS)
+  QEMU_FLAGS  ?= -m 512 -cpu max -smp $(QEMU_SMP) -accel tcg,tb-size=256 $(QEMU_VGA_FLAGS)
   ASM_FORMAT  := elf64
   ASM_BIN_FMT := bin
   ifneq ($(BOOTLOADER),)
@@ -184,6 +184,10 @@ BOOT_SIZES       ?= 3840x2160 2560x1600 2560x1440 1920x1200 1920x1080 1680x1050 
                     1440x900 1366x768 1280x800 1280x720 1024x768
 # seconds the boot menu waits (a key stops the count)
 BOOT_TIMEOUT     ?= 3
+# the number of cores of the QEMU machine, for example QEMU_SMP=1. ginnOS
+# starts all of them, but runs processes only on the boot core for now.
+QEMU_SMP ?= 4
+
 # the graphics card: virtio-vga. its window opens at RESOLUTION; when the
 # window is resized (or goes full screen), the desktop takes the new size.
 # QEMU_VGA=std gives the plain VGA card, fixed at RESOLUTION.

@@ -11,8 +11,19 @@
  * "kernel stack overflow" panic with the overflowing process and a backtrace.
  */
 
+#include "common/stdint.h"
+
 /**
- * install the double-fault task and point IDT vector 8 at it. call after
- * gdt_initialize() and exception_initialize().
+ * install the double-fault task of the boot core and point IDT vector 8 at
+ * it. call after gdt_initialize() and exception_initialize().
  */
 void double_fault_initialize(void);
+
+/**
+ * give a core its own double-fault stack (in its TSS). the boot core gets
+ * one from double_fault_initialize(); each other core calls this after its
+ * gdt_initialize(), with its kernel page tables live.
+ * @param core the index of the core.
+ * @param stack_top the top of a stack that only this core uses for it.
+ */
+void double_fault_init_core(uint32_t core, uintptr_t stack_top);

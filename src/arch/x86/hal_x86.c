@@ -72,7 +72,7 @@ void hal_initialize(void)
      * exception handlers, IRQ handlers, and device drivers, is completely in
      * place before the CPU can deliver the first interrupt.
      */
-    gdt_initialize();
+    gdt_initialize(0);
     cpu_init_boot();
     pat_init();
     idt_initialize();

@@ -268,6 +268,12 @@ void arch_jump_to_usermode(uintptr_t entry, uintptr_t user_esp) __attribute__((n
 void arch_fpu_init(void);
 
 /**
+ * turn on the FPU (and SSE) on the core that runs the call. arch_fpu_init()
+ * does it for the boot core; each other core calls this when it starts.
+ */
+void arch_fpu_init_core(void);
+
+/**
  * save the CPU's FPU/SSE registers.
  * @param area ARCH_FPU_STATE_SIZE bytes, 16-byte aligned.
  */

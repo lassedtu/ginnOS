@@ -216,8 +216,14 @@ void syscall_initialize(void)
         GDT_KERNEL_CODE,
         IDT_FLAG_RING3 | IDT_FLAG_GATE_32BIT_TRAP | IDT_FLAG_PRESENT);
 
+    syscall_init_core();
+}
+
+void syscall_init_core(void)
+{
 #ifdef __x86_64__
-    // x86_64 programs use the syscall instruction (the int 0x80 gate stays)
+    // x86_64 programs use the syscall instruction (the int 0x80 gate stays);
+    // its MSRs are per core
     syscall_instruction_init();
 #endif
 }

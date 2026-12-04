@@ -4,6 +4,8 @@
 #include "arch/x86/cpu/gdt.h"
 #include "arch/x86/cpu/paging.h"
 #include "arch/x86/cpu/pat.h"
+#include "common/string.h"
+#include "kernel/cpu/cpu.h"
 
 void arch_disable_interrupts(void)
 {
@@ -243,7 +245,7 @@ void arch_cpu_set_base(struct cpu *cpu)
                      "d"((uint32_t)(base >> 32)));
     __asm__ volatile("wrmsr" : : "c"(0xC0000102u), "a"(0u), "d"(0u));
 #else
-    gdt_set_percpu((uint32_t)(uintptr_t)cpu);
+    gdt_set_percpu(cpu->index, (uint32_t)(uintptr_t)cpu);
 #endif
 }
 
@@ -380,4 +382,55 @@ bool arch_hw_random(uintptr_t *out)
         }
     }
     return false;
+}
+
+void arch_cpu_model(char *buffer, size_t size)
+{
+    if (size == 0)
+    {
+        return;
+    }
+
+    uint32_t words[12];
+    uint32_t eax = 0x80000000u;
+    uint32_t ebx;
+    uint32_t ecx = 0;
+    uint32_t edx;
+    __asm__ volatile("cpuid" : "+a"(eax), "=b"(ebx), "+c"(ecx), "=d"(edx));
+    if (eax < 0x80000004u)
+    {
+        strncpy(buffer, "unknown", size - 1);
+        buffer[size - 1] = '\0';
+        return;
+    }
+
+    // leaves 0x80000002 to 0x80000004 give 16 bytes each of the name
+    for (uint32_t leaf = 0; leaf < 3; leaf++)
+    {
+        uint32_t *part = &words[leaf * 4];
+        part[0] = 0x80000002u + leaf;
+        part[2] = 0;
+        __asm__ volatile("cpuid" : "+a"(part[0]), "=b"(part[1]), "+c"(part[2]), "=d"(part[3]));
+    }
+
+    const char *name = (const char *)words;
+    size_t length = 0;
+    while (length < sizeof(words) && name[length] != '\0')
+    {
+        length++;
+    }
+    // the name can start with spaces
+    size_t start = 0;
+    while (start < length && name[start] == ' ')
+    {
+        start++;
+    }
+
+    size_t copy = 0;
+    while (start + copy < length && copy < size - 1)
+    {
+        buffer[copy] = name[start + copy];
+        copy++;
+    }
+    buffer[copy] = '\0';
 }

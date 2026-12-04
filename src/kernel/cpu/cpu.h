@@ -7,8 +7,8 @@
  *        cpu_current() is one load. the state that belongs to "the core
  *        that runs this code", not to a process, is here.
  *
- * ginnOS starts only the boot core now; the other cores come with the SMP
- * work (plans: smp-plan.md).
+ * the boot core starts the other cores (smp.c). they wait in their idle
+ * loop and do not run processes yet.
  */
 
 #include "arch/arch_cpu.h"
@@ -28,6 +28,9 @@ typedef struct cpu
     uint32_t index;           // 0 for the boot core
     struct process *current;  // the process that runs on this core
     uint32_t ticks_remaining; // timer ticks before the scheduler switches
+    uint32_t apic_id;         // the local APIC id of the core
+    uintptr_t idle_stack;     // the bottom of the stack the core starts on (0: boot core)
+    volatile bool online;     // set by the core when it has started
 } cpu_t;
 
 /** the offsets that the assembly uses (asm64/syscall.asm); cpu.c checks them */
@@ -41,6 +44,9 @@ extern cpu_t cpus[CPU_MAX];
 /** true once cpu_init_boot() has run, so cpu_current() is valid */
 extern bool cpu_ready;
 
+/** the number of cores that run: cpus[0] to cpus[cpu_count - 1] */
+extern uint32_t cpu_count;
+
 /**
  * set up the cpu_t of the boot core and point the per-CPU segment at it.
  * call it once, right after the GDT is loaded, before anything uses
@@ -53,3 +59,19 @@ static inline cpu_t *cpu_current(void)
 {
     return arch_cpu_self();
 }
+
+/**
+ * start the other cores that the ACPI MADT gives, one at a time. the
+ * kernel command line can limit them: "nosmp" keeps only the boot core,
+ * "maxcpus=N" starts at most N cores, the boot core included. call it on
+ * the boot core with interrupts on, after apic_init.
+ */
+void smp_init(void);
+
+/**
+ * the rest of the start of a core other than the boot core, after the
+ * arch code has set up its registers, tables and local APIC. it marks the
+ * core online and waits in an idle loop with interrupts on.
+ * @param cpu the cpu_t of the core that runs the call.
+ */
+void cpu_ap_main(cpu_t *cpu) __attribute__((noreturn));

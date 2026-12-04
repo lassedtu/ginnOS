@@ -28,6 +28,12 @@ enum idt_flags
 void idt_initialize(void);
 
 /**
+ * load the IDT into the IDTR of the core that runs the call. idt_initialize()
+ * does it for the boot core; each other core calls this when it starts.
+ */
+void idt_load_core(void);
+
+/**
  * configure a single IDT gate entry.
  * @param vector interrupt vector number (0–255).
  * @param base pointer to the interrupt service routine.

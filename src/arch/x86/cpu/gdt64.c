@@ -54,11 +54,14 @@ struct tss64
 #define FLAGS_DATA      0x00
 
 // 5 segments and the 16-byte TSS descriptor (2 entries)
-static struct gdt_entry gdt[7];
-static struct gdt_ptr gp;
-static struct tss64 tss;
+#define GDT_ENTRIES 7
 
-static void set_entry(int index, uint8_t access, uint8_t flags)
+// each core has its own GDT, because the TSS descriptor of each core
+// points at its own TSS (its kernel stack and IST stacks)
+static struct gdt_entry gdts[CPU_MAX][GDT_ENTRIES];
+static struct tss64 tsses[CPU_MAX];
+
+static void set_entry(struct gdt_entry *gdt, int index, uint8_t access, uint8_t flags)
 {
     memset(&gdt[index], 0, sizeof(gdt[index]));
     gdt[index].access = access;
@@ -69,10 +72,10 @@ static void set_entry(int index, uint8_t access, uint8_t flags)
  * the TSS descriptor is 16 bytes: a normal descriptor with the low 32 bits
  * of the base, then the high 32 bits of the base.
  */
-static void set_tss_descriptor(int index)
+static void set_tss_descriptor(struct gdt_entry *gdt, int index, const struct tss64 *tss)
 {
-    uint64_t base = (uint64_t)(uintptr_t)&tss;
-    uint32_t limit = sizeof(tss) - 1;
+    uint64_t base = (uint64_t)(uintptr_t)tss;
+    uint32_t limit = sizeof(*tss) - 1;
 
     gdt[index].limit_low = (uint16_t)(limit & 0xFFFF);
     gdt[index].base_low = (uint16_t)(base & 0xFFFF);
@@ -86,20 +89,24 @@ static void set_tss_descriptor(int index)
     memset((uint8_t *)&gdt[index + 1] + sizeof(high), 0, sizeof(gdt[0]) - sizeof(high));
 }
 
-void gdt_initialize(void)
+void gdt_initialize(uint32_t core)
 {
-    memset(&tss, 0, sizeof(tss));
-    tss.iomap_base = sizeof(tss); // no I/O permission bitmap
+    struct gdt_entry *gdt = gdts[core];
+    struct tss64 *tss = &tsses[core];
+    memset(tss, 0, sizeof(*tss));
+    tss->iomap_base = sizeof(*tss); // no I/O permission bitmap
 
     memset(&gdt[0], 0, sizeof(gdt[0]));
-    set_entry(1, ACCESS_KERNEL_CODE, FLAGS_LONG_CODE);
-    set_entry(2, ACCESS_KERNEL_DATA, FLAGS_DATA);
-    set_entry(3, ACCESS_USER_DATA, FLAGS_DATA);
-    set_entry(4, ACCESS_USER_CODE, FLAGS_LONG_CODE);
-    set_tss_descriptor(5);
+    set_entry(gdt, 1, ACCESS_KERNEL_CODE, FLAGS_LONG_CODE);
+    set_entry(gdt, 2, ACCESS_KERNEL_DATA, FLAGS_DATA);
+    set_entry(gdt, 3, ACCESS_USER_DATA, FLAGS_DATA);
+    set_entry(gdt, 4, ACCESS_USER_CODE, FLAGS_LONG_CODE);
+    set_tss_descriptor(gdt, 5, tss);
 
-    gp.limit = sizeof(gdt) - 1;
-    gp.base = (uint64_t)(uintptr_t)&gdt;
+    // the CPU reads only the GDTR from gp, so it can be on the stack
+    struct gdt_ptr gp;
+    gp.limit = sizeof(gdts[core]) - 1;
+    gp.base = (uint64_t)(uintptr_t)gdt;
 
     // load the GDT, then the data segments, then CS with a far return
     __asm__ volatile("lgdt %0\n"
@@ -124,15 +131,16 @@ void gdt_initialize(void)
 
 void tss_set_kernel_stack(uintptr_t rsp0)
 {
-    tss.rsp0 = rsp0;
-    cpu_current()->kernel_sp = rsp0; // the syscall entry does not use the TSS
+    cpu_t *cpu = cpu_current();
+    tsses[cpu->index].rsp0 = rsp0;
+    cpu->kernel_sp = rsp0; // the syscall entry does not use the TSS
 }
 
-void tss_set_ist(int index, uintptr_t stack_top)
+void tss_set_ist(uint32_t core, int index, uintptr_t stack_top)
 {
     if (index >= 1 && index <= 7)
     {
-        tss.ist[index - 1] = stack_top;
+        tsses[core].ist[index - 1] = stack_top;
     }
 }
 

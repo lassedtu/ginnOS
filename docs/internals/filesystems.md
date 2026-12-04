@@ -143,6 +143,7 @@ A file that is removed while it is open stays until its last close.
 | `/proc/interrupts` | the device interrupts and their counts |
 | `/proc/audio` | the sound device and its counters |
 | `/proc/net` | the network interfaces and their counters |
+| `/proc/cpuinfo` | the cores that run, with their local APIC ids |
 | `/proc/mounts` | the mounted file systems, one line each, as on Linux: the device, the mount point, the type, `rw 0 0`. The root device is `ram0` when the root is the image in RAM. |
 | `/proc/<pid>/status` | the name, state, parent and resources of a process |
 | `/proc/self` | the folder of the process that reads it |

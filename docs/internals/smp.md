@@ -3,13 +3,13 @@
 ginnOS is getting support for computers with several cores (SMP). The
 work follows the Linux design on x86, in a smaller form, and comes in
 steps (M0 to M5). This page describes what is built. Today ginnOS starts
-only the boot core.
+all the cores, but runs processes only on the boot core.
 
 | Step | What it adds | State |
 | --- | --- | --- |
 | M0 | data for each core | built |
 | M1 | locks that work across cores | built |
-| M2 | the other cores start | to do |
+| M2 | the other cores start | built |
 | M3 | a run queue on each core, and the scheduler on all cores | to do |
 | M4 | page table changes reach every core (TLB shootdown) | to do |
 | M5 | load balancing, interrupts on all cores | to do |
@@ -63,6 +63,104 @@ The interrupt entry (`asm/isr.asm`) loads FS with `GDT_KERNEL_PERCPU`.
 The return loads FS with the program's data segment only when it returns
 to user mode; a return to kernel code keeps the per-CPU segment. The
 double-fault task loads it too, from its TSS.
+
+## Starting the other cores
+
+At boot only one core runs: the boot core. The firmware stops the others
+(the application processors, APs) until the kernel starts them. The ACPI
+MADT gives the local APIC id of each core. `smp_init()`
+([`src/kernel/cpu/smp.c`](https://github.com/lassedtu/ginnOS/tree/main/src/kernel/cpu/smp.c))
+starts them in the MADT order, one at a time, after interrupts are on.
+The x86 part is in
+[`src/arch/x86/cpu/smp_boot.c`](https://github.com/lassedtu/ginnOS/tree/main/src/arch/x86/cpu/smp_boot.c).
+The sequence is the one in the Intel SDM, volume 3, 8.4, as in Linux.
+
+### The trampoline
+
+A core starts in 16-bit real mode, at a page below 1 MiB. The kernel
+takes that page from the PMM right after `pmm_init()`, before anything
+else can use low memory (`arch_smp_reserve()`), and copies the
+trampoline to it. The trampoline is in `asm/ap_trampoline.asm` (i686)
+and `asm64/ap_trampoline.asm` (x86_64). It uses only offsets from its
+start, so it runs at any page.
+
+The trampoline:
+
+1. Loads its own small GDT and goes to protected mode.
+2. Loads CR4, CR3 and CR0 from a data block at the end of the page. On
+   x86_64 it also sets EFER.LME before CR0, which puts the core in long
+   mode, and does a far jump to a 64-bit code segment.
+3. Jumps to `smp_ap_entry()` in the kernel, on the stack of the core.
+
+CR0 and CR4 are copies of the boot core's values. CR3 is a temporary
+page table: a copy of the kernel half of the kernel's tables, with the
+trampoline page also mapped at its own address. When paging comes on,
+the core still runs from the low address, so that mapping must be there.
+On x86_64 the trampoline loads CR3 in 32-bit mode, so the table is below
+4 GiB (the PMM gives only memory below 4 GiB).
+
+### The start sequence
+
+For each core, the boot core:
+
+1. Gives it a `cpu_t`, a stack and a double-fault stack. The stacks come
+   from the PMM, not from the kernel stack slots, which are for
+   processes.
+2. Writes the stack and the `cpu_t` into the data block.
+3. Sends INIT, waits 10 ms, then sends a startup IPI (SIPI) with the
+   page, twice, 200 us apart.
+4. Waits up to 100 ms for the core to set `online` in its `cpu_t`.
+
+The waits use PIT channel 2 (`pit_delay_us()`), which counts without
+interrupts. A core that does not answer is logged, and the cores after
+it are not started: it can still start late and read the data block, so
+the boot core does not change the block again. In that case the
+trampoline and its page table stay. When all cores start, the boot core
+frees the temporary page table.
+
+The kernel log gives the result, for example `smp: 4 of 4 cores
+started`, and `/proc/cpuinfo` lists the cores that run.
+
+### What each core sets up
+
+`smp_ap_entry()` loads the kernel's page tables, then sets up the state
+that each core has for itself:
+
+| State | Function |
+| --- | --- |
+| the GDT and the TSS (each core has its own) | `gdt_initialize(core)` |
+| the per-CPU segment base | `arch_cpu_set_base()` |
+| the IDT (one table, loaded on each core) | `idt_load_core()` |
+| the PAT (all cores must agree on the memory types) | `pat_init()` |
+| the FPU and SSE | `arch_fpu_init_core()` |
+| the MSRs of the `syscall` instruction (x86_64) | `syscall_init_core()` |
+| its double-fault stack in its TSS | `double_fault_init_core()` |
+| its local APIC | `apic_init_ap()` |
+
+Each core has its own GDT and TSS because they hold per-core values: the
+kernel stack of an interrupt from user mode, the double-fault stack, the
+per-CPU segment (i686) and the TLS segment of the thread that runs
+(i686).
+
+The local APIC timer of each AP runs at the rate the boot core measured,
+on its own vector, `LOCAL_TIMER_VECTOR` (`0xEC`, as in Linux). Only the
+boot core's timer, on the vector of IRQ 0, counts the system time.
+
+Then the core calls `cpu_ap_main()`, which sets `online` and waits in an
+idle loop with interrupts on. M3 gives it processes.
+
+### Boot options
+
+The kernel reads two options from its command line (the `cmdline:` line
+of a Limine entry):
+
+| Option | What it does |
+| --- | --- |
+| `nosmp` | start only the boot core |
+| `maxcpus=N` | start at most N cores, the boot core included |
+
+`make run` gives QEMU 4 cores. `QEMU_SMP` changes the number, for example
+`make run QEMU_SMP=1`.
 
 ## Locks
 
@@ -165,7 +263,8 @@ of the FPU registers in `sigreturn`, the panic and power-off paths, and
 
 ### Still for later steps
 
-On one core today, a process that exits can never be freed while it still
-runs on its kernel stack. On several cores the parent can call `waitpid`
-on another core at that moment; M3 makes the next process on the core free
-the stack. Interrupts stay on the boot core until M5.
+Processes run only on the boot core. When they run on several cores, the
+parent of a process that exits can call `waitpid` on another core while
+the process still runs on its kernel stack; M3 makes the next process on
+the core free the stack. Interrupts from devices stay on the boot core
+until M5. A panic does not stop the other cores yet.

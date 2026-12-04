@@ -71,6 +71,11 @@ structure:
 A field that a boot protocol cannot give is zero, for example
 `framebuffer_addr == 0` for no framebuffer.
 
+The kernel keeps a copy of the command line
+([`src/kernel/cmdline.h`](https://github.com/lassedtu/ginnOS/tree/main/src/kernel/cmdline.h)).
+It reads the options `nosmp` and `maxcpus=N` from it; see
+[Several cores](smp.md#boot-options).
+
 ## The root file system at boot
 
 Limine always loads `rootfs.ext2` as a module. The kernel uses it only
