@@ -81,6 +81,7 @@ typedef enum
 {
     ARCH_IPI_TLB_FLUSH, // do the TLB flush that tlb.c asks for
     ARCH_IPI_RESCHEDULE, // enter the kernel: a process is ready, or has a signal
+    ARCH_IPI_STOP,       // halt for ever (a panic); it comes also when interrupts are off
 } arch_ipi_t;
 
 /**

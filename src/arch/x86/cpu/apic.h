@@ -98,3 +98,10 @@ bool apic_send_startup(uint8_t target, uint32_t page_address);
  * @param vector the vector the core receives.
  */
 void apic_send_ipi(uint8_t target, uint8_t vector);
+
+/**
+ * send a non-maskable interrupt (NMI, vector 2) to another core. it comes
+ * also when interrupts are off on that core.
+ * @param target the local APIC id of the core.
+ */
+void apic_send_nmi(uint8_t target);

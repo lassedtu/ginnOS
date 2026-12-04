@@ -54,6 +54,7 @@
 // interrupt command register (ICR) bits
 #define ICR_INIT          0x500u
 #define ICR_STARTUP       0x600u
+#define ICR_NMI           0x400u
 #define ICR_PENDING       0x1000u // delivery status: the IPI is not sent yet
 #define ICR_ASSERT        0x4000u
 #define ICR_LEVEL         0x8000u
@@ -545,5 +546,12 @@ void apic_send_ipi(uint8_t target, uint8_t vector)
     // come between the two writes of the ICR
     uint32_t flags = arch_irq_save();
     send_ipi(target, vector);
+    arch_irq_restore(flags);
+}
+
+void apic_send_nmi(uint8_t target)
+{
+    uint32_t flags = arch_irq_save();
+    send_ipi(target, ICR_NMI | ICR_ASSERT);
     arch_irq_restore(flags);
 }
