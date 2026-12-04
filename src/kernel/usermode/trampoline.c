@@ -24,7 +24,9 @@ static void process_entry_trampoline(void)
     }
 
     // switch to this process's address space
-    arch_switch_address_space(proc->space->page_directory);
+    uint32_t flags = arch_irq_save();
+    user_space_activate(proc->space);
+    arch_irq_restore(flags);
 
     uintptr_t entry = proc->entry;
     const char **argv = (const char **)proc->argv;

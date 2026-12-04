@@ -210,6 +210,16 @@ void arch_smp_finish(bool all_started)
     temporary_root = 0;
 }
 
+void arch_cpu_send_ipi(const cpu_t *cpu, arch_ipi_t ipi)
+{
+    switch (ipi)
+    {
+    case ARCH_IPI_TLB_FLUSH:
+        apic_send_ipi((uint8_t)cpu->apic_id, TLB_FLUSH_VECTOR);
+        break;
+    }
+}
+
 /**
  * the first C code of a core other than the boot core. the trampoline
  * jumps here with the temporary page table, interrupts off, and the stack

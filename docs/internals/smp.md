@@ -10,8 +10,8 @@ all the cores, but runs processes only on the boot core.
 | M0 | data for each core | built |
 | M1 | locks that work across cores | built |
 | M2 | the other cores start | built |
-| M3 | a run queue on each core, and the scheduler on all cores | to do |
-| M4 | page table changes reach every core (TLB shootdown) | to do |
+| M3 | page table changes reach every core (TLB shootdown) | built |
+| M4 | a run queue on each core, and the scheduler on all cores | to do |
 | M5 | load balancing, interrupts on all cores | to do |
 
 ## Per-CPU data
@@ -236,6 +236,7 @@ clear it in between.
 | the RTC lock | the CMOS index and data ports | `rtc_lock` |
 | the xHCI event lock | the event ring of a controller | |
 | the console lock | the console, and a change of screen mode | `console_lock` |
+| the TLB flush lock | the one TLB shootdown that is out | the old i386 `tlbstate_lock` |
 
 Reference counts (open user spaces, fd tables, file system contexts,
 signal handlers, the threads of a group) are atomics
@@ -252,7 +253,13 @@ never the other way round:
 - the lock of a `wait_queue_block_locked()` caller, then `sched_lock`
 - a futex bucket lock, then `sched_lock`
 - the page lock of a user space, then the frame allocator's lock
+- the page lock of a user space, then the TLB flush lock, which is the
+  last lock: code that holds it takes no other
 - the heap lock, then the frame allocator's lock
+
+A core that waits for a spinlock also does a TLB flush that another core
+asks of it (see [TLB shootdown](#tlb-shootdown)), because the holder of
+the lock can wait for that flush.
 
 ### Where masking stays
 
@@ -260,6 +267,54 @@ Some code masks interrupts on its own core with no lock, because the state
 belongs to the core: the switch of the address space in `execve`, the copy
 of the FPU registers in `sigreturn`, the panic and power-off paths, and
 `user_space_put()` while it frees the space that the core uses.
+
+## TLB shootdown
+
+Each core keeps recent translations of virtual to physical addresses in
+its TLB. When a page table entry is removed or loses a permission, the
+core that makes the change drops its own entry (`invlpg`), but another
+core can still hold the old entry and use it. The kernel must make those
+cores drop it too, and must not free the frame before they have: this is
+the TLB shootdown
+([`src/kernel/memory/tlb.h`](https://github.com/lassedtu/ginnOS/tree/main/src/kernel/memory/tlb.h)).
+
+### Which cores
+
+Each user space has a mask of the cores that have its page tables loaded
+(`cpu_mask`). Every change of address space goes through
+`user_space_activate()`, which sets the bit of the core before it loads
+CR3 and clears the bit of the old space after. A core that loads a space
+after a change reads the new entries, so only the cores in the mask can
+hold old ones.
+
+| Shootdown | Cores | Callers |
+| --- | --- | --- |
+| `tlb_shootdown_user(space, start, end)` | the other cores in the mask of the space | `munmap` (in batches of 32 frames), `mprotect`, copy-on-write, `fork` |
+| `tlb_shootdown_kernel(start, end)` | all the other cores | the free of a kernel stack |
+
+A permission that grows (a copy-on-write page that becomes writable) needs
+no shootdown: a core with the old read-only entry takes a page fault,
+which drops the entry, and the fault handler finds the page writable.
+
+### How a shootdown works
+
+One shootdown is out at a time, under the TLB flush lock, as in the i386
+`flush_tlb_others` of Linux 2.6. The caller:
+
+1. writes the range, and sets `tlb_flush_pending` in the `cpu_t` of each
+   target core;
+2. sends each target an IPI on `TLB_FLUSH_VECTOR` (`0xFC`);
+3. waits until each target has flushed.
+
+A target flushes the range with `invlpg`, page by page, or reloads CR3
+when the range has more than 33 pages (Linux's
+`tlb_single_page_flush_ceiling`). The kernel uses no global pages, so a
+CR3 load drops every entry.
+
+The caller can hold a spinlock with interrupts off while it waits. A
+target that waits for the same lock, also with interrupts off, cannot
+take the IPI. So a core that spins in `spin_lock()` also does a pending
+flush (`tlb_poll()`), and the caller gets its answer.
 
 ### Still for later steps
 

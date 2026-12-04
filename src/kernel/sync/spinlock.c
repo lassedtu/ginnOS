@@ -4,6 +4,7 @@
 #include "kernel/assert.h"
 #include "kernel/cpu/cpu.h"
 #include "kernel/panic.h"
+#include "kernel/memory/tlb.h"
 
 #ifndef NDEBUG
 // about a second of spinning on a fast core: no lock is held that long, so
@@ -40,6 +41,8 @@ void spin_lock(spinlock_t *lock)
 #endif
     while (__atomic_load_n(&lock->owner, __ATOMIC_ACQUIRE) != ticket)
     {
+        // the holder may wait for this core to flush its TLB (tlb.h)
+        tlb_poll();
         __asm__ volatile("pause");
 #ifndef NDEBUG
         if (++spins == SPIN_LIMIT)

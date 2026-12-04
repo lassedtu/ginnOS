@@ -6,6 +6,7 @@
 #include "common/memory.h"
 #include "kernel/assert.h"
 #include "kernel/cpu/cpu.h"
+#include "kernel/memory/user_space.h"
 
 /*
  * locking: sched_lock guards the ready queue, the state of each process
@@ -287,8 +288,7 @@ void schedule_locked(void)
     // switch to the new process's address space. the idle process and an
     // exiting process that already released its own have none: use the
     // kernel's, never a space some other process may free meanwhile.
-    arch_switch_address_space(next->space ? next->space->page_directory
-                                          : arch_kernel_address_space());
+    user_space_activate(next->space);
     arch_set_tls(next->tls);
 
     // reset time slice

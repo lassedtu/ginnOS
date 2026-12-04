@@ -427,7 +427,7 @@ static kerr_t exec_image(struct registers *regs, const char *path, const char **
     // the new program starts with clean FPU/SSE registers
     arch_fpu_clean(proc->fpu_state);
     arch_fpu_restore(proc->fpu_state);
-    arch_switch_address_space(as);
+    user_space_activate(space);
     arch_set_tls(0);
     arch_irq_restore(flags);
 

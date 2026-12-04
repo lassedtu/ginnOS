@@ -6,6 +6,7 @@
 #include "pmm.h"
 #include "vma.h"
 #include "arch/arch.h"
+#include "kernel/memory/tlb.h"
 
 /**
  * true if [start, end) is a non-empty, page-aligned range of user space.
@@ -37,6 +38,17 @@ static uint32_t mmu_flags_for(uint32_t prot)
 /**
  * mm_unmap, with the page lock held by the caller.
  */
+// the most unmapped frames that wait for one TLB shootdown
+#define UNMAP_BATCH 32
+
+static void free_frames(const phys_addr_t *frames, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++)
+    {
+        pmm_free_page(phys_to_virt(frames[i]));
+    }
+}
+
 static kerr_t unmap(process_t *proc, uintptr_t start, uintptr_t end)
 {
 
@@ -55,13 +67,25 @@ static kerr_t unmap(process_t *proc, uintptr_t start, uintptr_t end)
         uintptr_t from = area->start > start ? area->start : start;
         uintptr_t to = area->end < end ? area->end : end;
 
+        // a frame is freed only after the other cores have dropped their
+        // TLB entries of it (tlb.h), UNMAP_BATCH frames at a time
+        phys_addr_t frames[UNMAP_BATCH];
+        uint32_t count = 0;
+        uintptr_t batch_start = from;
         for (uintptr_t page = from; page < to; page += PAGE_SIZE)
         {
             phys_addr_t frame = arch_unmap_page(proc->space->page_directory, page);
             // device memory (e.g. a mapped framebuffer) is not the PMM's
             if (frame != 0 && pmm_owns(frame))
             {
-                pmm_free_page(phys_to_virt(frame));
+                frames[count++] = frame;
+            }
+            if (count == UNMAP_BATCH || page + PAGE_SIZE >= to)
+            {
+                tlb_shootdown_user(proc->space, batch_start, page + PAGE_SIZE);
+                free_frames(frames, count);
+                count = 0;
+                batch_start = page + PAGE_SIZE;
             }
         }
     }
@@ -127,6 +151,7 @@ kerr_t mm_protect(process_t *proc, uintptr_t start, uintptr_t end, uint32_t prot
         }
         arch_protect_page(proc->space->page_directory, page, page_flags);
     }
+    tlb_shootdown_user(proc->space, start, end);
     spin_unlock_irqrestore(lock, lock_flags);
     return KERR_OK;
 }

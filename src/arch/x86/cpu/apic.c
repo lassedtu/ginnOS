@@ -14,12 +14,14 @@
 
 #include "apic.h"
 
+#include "arch/arch.h"
 #include "idt.h"
 #include "io.h"
 #include "isr.h"
 #include "pic.h"
 #include "irq.h"
 #include "kernel/acpi/acpi.h"
+#include "kernel/memory/tlb.h"
 #include "kernel/klog/klog.h"
 #include "kernel/memory/mmio.h"
 
@@ -161,6 +163,16 @@ static void spurious_handler(struct registers *regs)
 static void local_timer_handler(struct registers *regs)
 {
     (void)regs;
+    apic_eoi();
+}
+
+/**
+ * another core asks this core to flush its TLB (tlb.h).
+ */
+static void tlb_flush_handler(struct registers *regs)
+{
+    (void)regs;
+    tlb_do_pending();
     apic_eoi();
 }
 
@@ -360,6 +372,7 @@ bool apic_init(uint32_t timer_hz)
     active = true;
 
     timer_on_lapic = start_timer(timer_hz);
+    isr_register_handler(TLB_FLUSH_VECTOR, tlb_flush_handler);
     if (timer_on_lapic)
     {
         isr_register_handler(LOCAL_TIMER_VECTOR, local_timer_handler);
@@ -479,4 +492,13 @@ bool apic_send_init(uint8_t target)
 bool apic_send_startup(uint8_t target, uint32_t page_address)
 {
     return send_ipi(target, ICR_STARTUP | (page_address >> 12));
+}
+
+void apic_send_ipi(uint8_t target, uint8_t vector)
+{
+    // an interrupt handler on this core can also send an IPI; it must not
+    // come between the two writes of the ICR
+    uint32_t flags = arch_irq_save();
+    send_ipi(target, vector);
+    arch_irq_restore(flags);
 }

@@ -13,6 +13,7 @@
 #include "kernel/sync/atomic.h"
 #include "common/memory.h"
 #include "common/string.h"
+#include "kernel/memory/tlb.h"
 
 // the process table. a slot is made on the heap the first time it is
 // needed and is kept for reuse after its process ends, so a process
@@ -219,6 +220,9 @@ process_t *process_fork(const struct registers *regs)
     mutex_lock(&parent->space->lock);
     uint32_t flags = spin_lock_irqsave(&parent->space->vmas.lock);
     bool copied = arch_copy_user_space(child->space->page_directory, parent->space->page_directory);
+    // the parent's pages are read-only now; its threads on other cores
+    // must not keep writing through their old entries
+    tlb_shootdown_user(parent->space, 0, USER_SPACE_END);
     vma_table_copy(&child->space->vmas, &parent->space->vmas);
     child->space->brk = parent->space->brk;
     spin_unlock_irqrestore(&parent->space->vmas.lock, flags);

@@ -7,6 +7,7 @@
 #include "common/memory.h"
 #include "kernel/process/process.h"
 #include "kernel/sync/spinlock.h"
+#include "kernel/memory/tlb.h"
 
 // bytes per slot: the guard page, then the stack
 #define KSTACK_SLOT_SIZE (KSTACK_GUARD_SIZE + KERNEL_STACK_SIZE)
@@ -36,15 +37,23 @@ static uintptr_t slot_base(uint32_t slot)
 static void unmap_pages(uintptr_t base, uint32_t pages)
 {
     addr_space_t kernel_as = arch_kernel_address_space();
+    phys_addr_t frames[KSTACK_PAGES];
 
     for (uint32_t i = 0; i < pages; i++)
     {
         uintptr_t virt = base + i * PAGE_SIZE;
-        phys_addr_t phys = arch_translate_in(kernel_as, virt);
+        frames[i] = arch_translate_in(kernel_as, virt);
         arch_unmap_kernel_page(virt);
-        if (phys)
+    }
+
+    // another core can still hold the old entries; the next stack in the
+    // slot must not reach these frames through them
+    tlb_shootdown_kernel(base, base + pages * PAGE_SIZE);
+    for (uint32_t i = 0; i < pages; i++)
+    {
+        if (frames[i])
         {
-            pmm_free_page(phys_to_virt(phys));
+            pmm_free_page(phys_to_virt(frames[i]));
         }
     }
 }
