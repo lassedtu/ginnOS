@@ -1,7 +1,8 @@
 /**
  * @file resources.c
- * @brief Huginn: the Resources tab: the CPU over the last minute, the
- *        memory in use, and how long the computer has been up.
+ * @brief Huginn: the Resources tab: the CPU over the last minute, the use
+ *        of each core, the memory in use, and how long the computer has
+ *        been up.
  */
 
 #include "huginn.h"
@@ -9,6 +10,8 @@
 #include <stdio.h>
 
 #define GRAPH_HEIGHT 140 // design pixels
+#define CORE_NAME_WIDTH  64 // design pixels: "Core 63"
+#define CORE_VALUE_WIDTH 48 // design pixels: "100 %"
 
 static struct
 {
@@ -20,6 +23,9 @@ static struct
     idunn_widget_t *memory_bar;
     idunn_widget_t *uptime;
     idunn_widget_t *processes;
+    idunn_widget_t *core_bar[CORES_MAX];
+    idunn_widget_t *core_value[CORES_MAX];
+    int core_count;
 } R;
 
 static gfx_color_t token(idunn_color_t c)
@@ -99,6 +105,14 @@ void resources_update(void)
     idunn_label_set_text(R.cpu_value, text);
     idunn_canvas_damage(R.graph, gfx_rect(0, 0, R.graph_width, R.graph_height));
 
+    for (int i = 0; i < R.core_count && i < H.now.core_count; i++)
+    {
+        double use = H.now.cores[i].use;
+        snprintf(text, sizeof(text), "%.0f %%", use);
+        idunn_label_set_text(R.core_value[i], text);
+        idunn_progress_set(R.core_bar[i], (int32_t)(use / 100.0 * IDUNN_PROGRESS_MAX));
+    }
+
     uint32_t total = H.now.mem_total_kb;
     uint32_t used = total > H.now.mem_free_kb ? total - H.now.mem_free_kb : 0;
     char used_text[24];
@@ -146,6 +160,25 @@ idunn_widget_t *resources_page(void)
     idunn_set_size(R.graph, 0, GRAPH_HEIGHT);
     idunn_widget_t *note = idunn_add(cpu, idunn_label("Last 60 seconds", IDUNN_TEXT_SMALL));
     idunn_label_set_color(note, IDUNN_COLOR_MUTED_FOREGROUND);
+
+    // a line for each core: its name, a bar and its use
+    R.core_count = H.now.core_count;
+    if (R.core_count > 0)
+    {
+        idunn_widget_t *cores = idunn_add(page, idunn_card(2));
+        idunn_add(cores, idunn_label("Cores", IDUNN_TEXT_HEADING));
+        for (int i = 0; i < R.core_count; i++)
+        {
+            char name[16];
+            snprintf(name, sizeof(name), "Core %d", i);
+            idunn_widget_t *row = idunn_add(cores, idunn_row(2, 0));
+            idunn_box_set_align(row, IDUNN_CENTER, IDUNN_START);
+            idunn_set_size(idunn_add(row, idunn_label(name, IDUNN_TEXT_BODY)), CORE_NAME_WIDTH, 0);
+            R.core_bar[i] = idunn_grow(idunn_add(row, idunn_progress()), 1);
+            R.core_value[i] = value_label(row);
+            idunn_set_size(R.core_value[i], CORE_VALUE_WIDTH, 0);
+        }
+    }
 
     idunn_widget_t *memory = idunn_add(page, idunn_card(3));
     R.memory_value = card_head(memory, "Memory");
