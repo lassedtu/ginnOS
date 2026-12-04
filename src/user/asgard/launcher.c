@@ -197,7 +197,7 @@ static void restart(idunn_widget_t *button, void *data)
 {
     (void)button;
     (void)data;
-    reboot(RB_AUTOBOOT); // the disk is written through: nothing waits to be written
+    reboot(RB_AUTOBOOT); // the kernel syncs the disks first
 }
 
 static void power_off(idunn_widget_t *button, void *data)

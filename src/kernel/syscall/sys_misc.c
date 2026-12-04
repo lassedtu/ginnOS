@@ -143,8 +143,8 @@ syscall_ret_t sys_ioctl(struct registers *regs)
 
 /**
  * SYS_reboot: restart (RB_AUTOBOOT) or turn off (RB_POWER_OFF) the
- * machine. only root (effective user 0) may. the disk writes are already
- * done: the block cache writes through.
+ * machine. only root (effective user 0) may. it syncs first: the kernel
+ * keeps no dirty data, but the drives can keep writes in their caches.
  * returns -EPERM for other users and -EINVAL for another value; it does
  * not return for root.
  */
@@ -158,6 +158,10 @@ syscall_ret_t sys_reboot(struct registers *regs)
     if (process_current()->euid != 0)
     {
         return -EPERM;
+    }
+    if (kerr_failed(vfs_sync_all()))
+    {
+        KLOG_WARN("kernel: a disk did not flush its write cache");
     }
     if (how == RB_POWER_OFF)
     {
