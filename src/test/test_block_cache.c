@@ -25,10 +25,20 @@ static bool ram_write(block_device_t *device, uint32_t start, uint8_t count, con
     return true;
 }
 
+static uint32_t device_flushes; // flushes that reached the device
+
+static bool ram_flush(block_device_t *device)
+{
+    (void)device;
+    device_flushes++;
+    return true;
+}
+
 static block_device_t ram_device = {
     .bytes_per_block = BLOCK_CACHE_SECTOR,
     .read_blocks = ram_read,
     .write_blocks = ram_write,
+    .flush = ram_flush,
 };
 
 static block_cache_t cache;
@@ -76,6 +86,11 @@ KTEST(block_cache_hits_and_writes_through)
     block_device_read(&cache.block, set + BLOCK_CACHE_SETS, 1, sector);
     KEXPECT_EQ(device_reads, 2);                     // the one evicted
     KEXPECT_EQ(sector[0], (uint8_t)(set + BLOCK_CACHE_SETS));
+
+    // fsync and sync flush the cache: the flush must reach the drive
+    device_flushes = 0;
+    KEXPECT(block_device_flush(&cache.block));
+    KEXPECT_EQ(device_flushes, 1);
 
     kfree(cache.data);
     kfree(ram);

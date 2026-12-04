@@ -400,3 +400,44 @@ KTEST(fs_seek_position_limits)
     KEXPECT(fs_seek_position(1, 0, INT64_MAX, 1) == -EOVERFLOW);
     KEXPECT(fs_seek_position(0, 0, INT64_MAX, 0) == INT64_MAX);
 }
+
+static block_device_t *real_disk; // the device under the root, during the test
+static uint32_t flushes;
+
+static bool counting_flush(block_device_t *device)
+{
+    (void)device;
+    flushes++;
+    return block_device_flush(real_disk);
+}
+
+KTEST(ext2_fsync_and_sync_flush_the_disk)
+{
+    const char *rel;
+    fs_mount_t *root = vfs_resolve_mount_path(TEST_FILE, &rel);
+    KEXPECT(root != NULL);
+    if (!root)
+        return;
+
+    // put a device that counts the flushes in front of the root disk
+    real_disk = root->ext2.disk;
+    block_device_t counter = *real_disk;
+    counter.flush = counting_flush;
+    root->ext2.disk = &counter;
+    flushes = 0;
+
+    vfs_remove(TEST_FILE);
+    KEXPECT(kerr_ok(vfs_create(TEST_FILE)));
+    vfs_file_t file;
+    KEXPECT(kerr_ok(vfs_open(TEST_FILE, &file)));
+    KEXPECT_EQ(vfs_write(&file, 10, write_buf), 10);
+    KEXPECT(kerr_ok(vfs_fsync(&file)));
+    KEXPECT_EQ(flushes, 1);
+    vfs_close(&file);
+
+    KEXPECT(kerr_ok(vfs_sync_all()));
+    KEXPECT_EQ(flushes, 2); // the root is the only disk; devfs and procfs keep nothing
+
+    root->ext2.disk = real_disk;
+    KEXPECT(kerr_ok(vfs_remove(TEST_FILE)));
+}

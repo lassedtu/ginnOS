@@ -119,6 +119,20 @@ typedef struct
      * @param rdev a device node's number (DEVICE_NUMBER packing).
      */
     kerr_t (*mknod)(fs_mount_t *mount, const char *path, uint32_t mode, uint32_t rdev);
+
+    /**
+     * put the data of an open file on the media: what the filesystem keeps
+     * in memory, then the write cache of the drive (optional; NULL means
+     * that the filesystem keeps nothing that a power cut can lose). fsync(2)
+     * and fdatasync(2) call it.
+     */
+    kerr_t (*fsync)(fs_file_t *file);
+
+    /**
+     * put all the data of the filesystem on the media (optional; NULL
+     * means the same as for fsync). sync(2) calls it.
+     */
+    kerr_t (*sync_fs)(fs_mount_t *mount);
 } fs_ops_t;
 
 /**
@@ -279,6 +293,21 @@ uint32_t fs_write(fs_file_t *file, uint32_t byteCount, const void *dataIn);
  * @return KERR_OK on success, or an error code on failure.
  */
 kerr_t fs_truncate(fs_file_t *file, uint64_t length);
+
+/**
+ * put the data of an open file on the media (see fs_ops_t.fsync).
+ * @param file open file handle.
+ * @return KERR_OK (also when the filesystem keeps nothing), KERR_INVAL for
+ *         a file that is not open, or KERR_IO.
+ */
+kerr_t fs_fsync(fs_file_t *file);
+
+/**
+ * put all the data of a mounted filesystem on the media.
+ * @param mount the filesystem.
+ * @return KERR_OK (also when the filesystem keeps nothing), or KERR_IO.
+ */
+kerr_t fs_sync_fs(fs_mount_t *mount);
 
 /**
  * stat an open file or directory.
