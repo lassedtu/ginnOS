@@ -8,7 +8,6 @@
 
 #include "hosttest.h"
 #include "internal.h"
-#include "signer.h"
 #include "testutil.h"
 
 #include <stdio.h>
@@ -16,80 +15,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-/** a package of the test repository */
-typedef struct
-{
-    const char *name;
-    const char *version;
-} repo_package_t;
-
-/** the index section of a package file in the repository */
-static void section_text(char *out, size_t size, const char *name, const char *version,
-                         const char *file)
-{
-    char rel[256];
-    snprintf(rel, sizeof(rel), "repo/%s", file);
-    uint8_t sha[32];
-    uint64_t file_size = 0;
-    CHECK(rat_sha256_file(at(rel), sha, &file_size) == 0);
-    char hex[65];
-    rat_hex(sha, hex);
-    snprintf(out, size,
-             "[%s]\nname = %s\nversion = %s\nrelease = 1\narch = any\nfile = %s\n"
-             "size = %llu\nsha256 = %s\ninstalled_size = 100000\n"
-             "description = A test package\nlicence = MIT\n",
-             name, name, version, file, (unsigned long long)file_size, hex);
-}
-
-/** write the index text and its signature into the repository */
-static void sign_index(const char *text)
-{
-    write_text(at("repo/index.conf"), text);
-    uint8_t signature[SIGNER_MAX];
-    size_t n = signer_sign(source_path("keys/test-private.pem"), text, strlen(text), signature);
-    CHECK(n > 0);
-    FILE *f = fopen(at("repo/index.conf.sig"), "wb");
-    if (f)
-    {
-        fwrite(signature, 1, n, f);
-        fclose(f);
-    }
-}
-
-/** a new repository with the packages, and an index with the sequence */
-static void make_repo(unsigned sequence, const repo_package_t *packages, int count)
-{
-    rat_remove_tree(at("repo"));
-    mkdir(at("repo"), 0755);
-    char text[8192];
-    int used = snprintf(text, sizeof(text), "generated = 2026-12-02\nsequence = %u\narch = " ARCH
-                                            "\n",
-                        sequence);
-    for (int i = 0; i < count; i++)
-    {
-        char file[128];
-        char rel[160];
-        snprintf(file, sizeof(file), "%s-%s-1-any.rat", packages[i].name, packages[i].version);
-        snprintf(rel, sizeof(rel), "repo/%s", file);
-        make_demo(at(rel), packages[i].name, packages[i].version);
-        char section[1024];
-        section_text(section, sizeof(section), packages[i].name, packages[i].version, file);
-        used += snprintf(text + used, sizeof(text) - (size_t)used, "\n%s", section);
-    }
-    sign_index(text);
-}
-
-/** a test root with the test key and a repos.conf for the repository */
-static void new_repo_root(void)
-{
-    new_root();
-    rat_mkdirs(at("root/" RAT_KEYS_DIR), 0755);
-    add_key("test-public.pem");
-    char text[1024];
-    snprintf(text, sizeof(text), "[" ARCH "]\nurl = file://%s/\n", at("repo"));
-    write_text(at("root/etc/rat/repos.conf"), text);
-}
 
 /** update the test root. @return the result of rat_update */
 static int update(rat_update_t *result, rat_error_t *err)
@@ -144,7 +69,7 @@ static bool cache_empty(void)
 
 static void test_update_and_install(void)
 {
-    static const repo_package_t packages[] = {{"demo", "1.0"}, {"tool", "2.0"}};
+    static const repo_package_t packages[] = {{"demo", "1.0", NULL}, {"tool", "2.0", NULL}};
     make_repo(3, packages, 2);
     new_repo_root();
     rat_error_t err;
@@ -177,7 +102,7 @@ static void test_update_and_install(void)
 
 static void test_bad_repository(void)
 {
-    static const repo_package_t packages[] = {{"demo", "1.0"}};
+    static const repo_package_t packages[] = {{"demo", "1.0", NULL}};
     make_repo(5, packages, 1);
     new_repo_root();
     rat_error_t err;
@@ -237,7 +162,7 @@ static void test_bad_repository(void)
 
 static void test_cache(void)
 {
-    static const repo_package_t packages[] = {{"demo", "1.0"}};
+    static const repo_package_t packages[] = {{"demo", "1.0", NULL}};
     make_repo(1, packages, 1);
     new_repo_root();
     rat_error_t err;
@@ -321,9 +246,10 @@ static void upgradable_text(char *out, size_t size)
 
 static void test_upgrade_by_name(void)
 {
-    static const repo_package_t first[] = {{"alpha", "1.0"}, {"beta", "1.0"}};
-    static const repo_package_t second[] = {{"alpha", "2.0"}, {"beta", "1.0"}, {"gamma", "1.0"}};
-    static const repo_package_t third[] = {{"alpha", "1.5"}};
+    static const repo_package_t first[] = {{"alpha", "1.0", NULL}, {"beta", "1.0", NULL}};
+    static const repo_package_t second[] = {
+        {"alpha", "2.0", NULL}, {"beta", "1.0", NULL}, {"gamma", "1.0", NULL}};
+    static const repo_package_t third[] = {{"alpha", "1.5", NULL}};
     make_repo(10, first, 2);
     new_repo_root();
     rat_error_t err;

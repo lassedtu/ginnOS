@@ -420,7 +420,7 @@ static void test_remove(void)
     write_text(at("root/share/demo/mine"), "a file of the user\n");
 
     notes_t notes = {{0}, 0};
-    CHECK(rat_remove(rat, "demo", keep_note, &notes, &err) == 0);
+    CHECK(rat_remove(rat, "demo", 0, keep_note, &notes, &err) == 0);
     CHECK(notes.count == 1 && contains(notes.last, "changed"));
     CHECK(!exists(at("root/bin/demo")));
     CHECK(!exists(at("root/bin/demo-link")));
@@ -432,10 +432,10 @@ static void test_remove(void)
     rat_info_t info;
     CHECK(rat_info(rat, "demo", &info, &err) == -1);
 
-    CHECK(rat_remove(rat, "other", NULL, NULL, &err) == 0);
+    CHECK(rat_remove(rat, "other", 0, NULL, NULL, &err) == 0);
     CHECK(!exists(at("root/share/other")));
     CHECK(exists(at("root/share"))); // share/demo/mine is still in it
-    CHECK(rat_remove(rat, "other", NULL, NULL, &err) == -1 &&
+    CHECK(rat_remove(rat, "other", 0, NULL, NULL, &err) == -1 &&
           contains(err.message, "not installed"));
     rat_close(rat);
 }
@@ -493,7 +493,7 @@ static void test_interrupted(void)
         rat_error_t err;
         CHECK(install(rat, at("demo.rat"), 0, NULL, &err) == 0);
         rat_test_stop_after = stop;
-        CHECK(rat_remove(rat, "demo", NULL, NULL, &err) == -1);
+        CHECK(rat_remove(rat, "demo", 0, NULL, NULL, &err) == -1);
         rat_test_stop_after = -1;
         rat_close(rat);
         rat = open_root();
@@ -604,5 +604,6 @@ int main(void)
     test_repository();
     test_versions();
     test_upgrades();
+    test_depends();
     return hosttest_done("rat");
 }

@@ -14,6 +14,10 @@ package.conf is a libconf file:
     description = The Lua programming language interpreter
     licence = MIT
     release = 1
+    depends = zlib, lua (>= 5.4)
+
+depends is optional: the packages that this one needs, each with an
+optional oldest version ("name (>= version)" or "name (>= version-release)").
 
 The name is the name of the port folder unless package.conf has "name".
 The version is the value of the <NAME>_VERSION="..." line in build.sh.
@@ -34,6 +38,9 @@ import tarfile
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,31}$")
 VERSION_RE = re.compile(r"^[0-9A-Za-z.+~_]{1,32}$")
+DEPEND_RE = re.compile(r"^([a-z0-9][a-z0-9+.-]{0,31})"
+                       r"(?:\s*\(>=\s*[0-9A-Za-z.+~_]{1,32}(?:-[1-9][0-9]{0,5})?\s*\))?$")
+DEPENDS_MAX = 64
 RESERVED = ("var/lib/rat", "dev", "proc", "tmp")
 TEXT_MAX = 512
 
@@ -62,6 +69,26 @@ def read_conf(path):
             if section == "package":
                 values[key] = value
     return values
+
+
+def check_depends(name, text):
+    """the rules of the depends field in src/lib/rat/info.c. @return the normal text"""
+    if not text.strip():
+        return ""
+    items = [item.strip() for item in text.split(",")]
+    if len(items) > DEPENDS_MAX:
+        raise PackageError(f"depends: more than {DEPENDS_MAX} packages")
+    seen = set()
+    for item in items:
+        match = DEPEND_RE.match(item)
+        if not match:
+            raise PackageError(f"depends: \"{item}\" is not \"name\" or \"name (>= version)\"")
+        if match.group(1) == name:
+            raise PackageError("depends: the package needs itself")
+        if match.group(1) in seen:
+            raise PackageError(f"depends: {match.group(1)} two times")
+        seen.add(match.group(1))
+    return ", ".join(items)
 
 
 def read_version(build_sh):
@@ -151,6 +178,7 @@ def make_package(port_dir, port_root, arch, out_dir):
     arch = conf.get("arch", arch)
     description = conf.get("description", "")
     licence = conf.get("licence", "")
+    depends = check_depends(name, conf.get("depends", ""))
     if not NAME_RE.match(name):
         raise PackageError(f"{name}: not a package name")
     if not VERSION_RE.match(version):
@@ -177,11 +205,15 @@ def make_package(port_dir, port_root, arch, out_dir):
         f"description = {description}\n"
         f"licence = {licence}\n"
         f"installed_size = {installed_size}\n"
+        + (f"depends = {depends}\n" if depends else "")
     ).encode()
 
     os.makedirs(out_dir, exist_ok=True)
+    # an older file of this package only: a version has no '-', so the
+    # file of "hello-lib" does not match "hello"
+    own = re.compile(re.escape(name) + r"-[0-9A-Za-z.+~_]+-[0-9]+-" + re.escape(arch) + r"\.rat")
     for old in os.listdir(out_dir):
-        if old.startswith(name + "-") and old.endswith(f"-{arch}.rat"):
+        if own.fullmatch(old):
             os.remove(os.path.join(out_dir, old))
     path = os.path.join(out_dir, f"{name}-{version}-{int(release)}-{arch}.rat")
     temp = path + ".new"

@@ -154,8 +154,12 @@ static int check_entry(rat_t *rat, const rat_owners_t *owners, const old_t *old,
     return 0;
 }
 
-/** write installed/<name>/info and files into stage/record */
-static int stage_record(rat_t *rat, const rat_package_t *package, rat_error_t *err)
+/**
+ * write installed/<name>/info and files into stage/record.
+ * @param as_depend true when only other packages need the package.
+ */
+static int stage_record(rat_t *rat, const rat_package_t *package, bool as_depend,
+                        rat_error_t *err)
 {
     char *dir = rat_path(rat, RAT_DB_DIR "/stage/record");
     if (!dir || mkdir(dir, 0755) != 0)
@@ -172,7 +176,8 @@ static int stage_record(rat_t *rat, const rat_package_t *package, rat_error_t *e
     strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S UTC", &tm);
     conf_t *conf = conf_from_text(NULL, package->ratinfo);
     char *info = NULL;
-    if (conf && conf_set(conf, "package", "installed", when) == 0)
+    if (conf && conf_set(conf, "package", "installed", when) == 0 &&
+        conf_set(conf, "package", "reason", as_depend ? "depend" : "user") == 0)
     {
         info = conf_user_text(conf);
     }
@@ -452,6 +457,12 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
     {
         goto clean_package;
     }
+    if (!(flags & RAT_NODEPS) &&
+        (rat_check_depends(rat, &package.info, err) != 0 ||
+         (old.installed && rat_check_dependents(rat, &package.info, err) != 0)))
+    {
+        goto clean_package;
+    }
     for (int i = 0; i < package.count; i++)
     {
         bool replaced;
@@ -464,7 +475,8 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
             rat_say(note, context, "replaced /%s, which no package owned", package.entries[i].path);
         }
     }
-    if (stage_record(rat, &package, err) != 0 ||
+    bool as_depend = (flags & RAT_DEPEND) && (!old.installed || old.info.as_depend);
+    if (stage_record(rat, &package, as_depend, err) != 0 ||
         make_list(rat, &package, &old, flags, &owners, &txn, note, context, err) != 0)
     {
         goto clean_package;

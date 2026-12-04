@@ -16,7 +16,7 @@ $ rat remove lua
 Removed lua 5.4.9-1.
 ```
 
-`update`, `install`, `upgrade`, `remove` and `clean` need root. In the text session
+`update`, `install`, `upgrade`, `remove`, `autoremove` and `clean` need root. In the text session
 the shell is root already; on the desktop, use `su`. The other commands
 work for every user.
 
@@ -36,15 +36,17 @@ work for every user.
 | --- | --- |
 | `rat update` | get the package index of the repository and check its signature |
 | `rat search [WORD]` | list the packages of the index whose name or description has the word; `*` marks an installed package |
-| `rat install NAME...` | download packages of the index, check them, and install or upgrade them |
+| `rat install NAME...` | download packages of the index, check them, and install or upgrade them, with the packages that they need |
 | `rat install FILE.rat...` | install or upgrade with package files from the disk |
-| `rat install --force ...` | install, and replace files that no package owns |
+| `rat install --force ...` | install, replace files that no package owns, and do not check the packages that a package needs |
 | `rat install --downgrade ...` | replace an installed package with an older version |
 | `rat upgrade [NAME...]` | upgrade the installed packages that the index has in a newer version; all of them without a name |
 | `rat upgrade -y ...` | upgrade without the question |
 | `rat remove NAME...` | remove installed packages |
+| `rat remove --force NAME...` | remove packages that other installed packages need |
+| `rat autoremove [-y]` | remove the packages that rat installed for other packages and that nothing needs now |
 | `rat list` | list the installed packages, with version and description; `+` marks a package with a newer version in the index, `-` one that the index does not have |
-| `rat info NAME` | show the details of a package, installed or in the index |
+| `rat info NAME` | show the details of a package, installed or in the index: also the packages that it needs, why it is installed, and the installed packages that need it |
 | `rat info FILE.rat` | show the details of a package file, without installing it |
 | `rat files NAME` | list the folders, files and links of an installed package |
 | `rat owner PATH...` | show the package that owns a path, or `base system` |
@@ -54,8 +56,8 @@ work for every user.
 | `rat --help` | show the commands |
 
 rat exits with status 0 on success, 1 when a command fails, `verify`
-finds a difference, or you answer no to `upgrade`, and 2 for a wrong
-command line.
+finds a difference, or you answer no to `upgrade` or `autoremove`, and 2
+for a wrong command line.
 
 ## Upgrades
 
@@ -83,6 +85,54 @@ not have any more stays installed, and `rat list` marks it with `-`.
 $ rat install lua-5.4.9-1-x86_64.rat
 rat: cannot install lua: lua 5.4.9-2 is installed, which is newer than 5.4.9-1 (--downgrade installs the older version)
 ```
+
+## Packages that need other packages
+
+A package can need other packages. `rat install` installs them first and
+names them:
+
+```
+$ rat install hello
+Also needed: hello-lib 1.0-1.
+Installed hello-lib 1.0-1.
+Installed hello 1.0-1.
+```
+
+`rat upgrade` installs the new packages that an upgrade needs, and lists
+them before the question. rat remembers which packages you named and
+which it installed for others. `rat info` shows it:
+
+```
+$ rat info hello-lib
+...
+Reason:        installed for another package
+Needed by:     hello
+```
+
+`rat remove` refuses a package that an installed package needs:
+
+```
+$ rat remove hello-lib
+rat: cannot remove hello-lib: hello needs it (--force removes it anyway)
+```
+
+When you remove a package, the packages that rat installed for it stay.
+`rat autoremove` removes them when nothing needs them now:
+
+```
+$ rat remove hello
+Removed hello 2.0-1.
+1 package is not needed now; rat autoremove removes it.
+$ rat autoremove
+1 package that nothing needs:
+  hello-data  1.0-1
+Continue? [y/N] y
+Removed hello-data 1.0-1.
+```
+
+To keep such a package, install it by name: `rat install hello-lib`
+marks it as one that you named, and `rat autoremove` keeps it. The names
+of one `rat remove` can come in any order.
 
 ## Settings files
 
@@ -152,6 +202,10 @@ package when:
   `--force` replaces such a file,
 - the same version of the package is installed, or a newer one (see
   `--downgrade`),
+- a package that it needs is not installed, or is too old. `rat install
+  NAME` installs them first; for a package file, install them first or
+  use `--force`,
+- an installed package needs a newer version than the one you install,
 - a folder of the installed version is a file in the new one. Remove the
   package first, then install the new version.
 

@@ -30,6 +30,7 @@
 #define RAT_ARCH_MAX    7   // "i686", "x86_64" or "any"
 #define RAT_PATH_MAX    255 // the longest path in a package
 #define RAT_ERROR_MAX   512
+#define RAT_DEPENDS_MAX 64  // the most packages that one package can need
 
 /** the database folder, relative to the root */
 #define RAT_DB_DIR "var/lib/rat"
@@ -59,6 +60,22 @@ typedef struct
     char *target;      // RAT_ENTRY_LINK: the target of the link
 } rat_entry_t;
 
+/**
+ * a package that another package needs: a name, and the oldest version
+ * that is good enough. in .RATINFO and in the index the field is a list
+ * with commas:
+ *
+ *     depends = zlib, lua (>= 5.4), ca-certificates (>= 2026.01-2)
+ *
+ * a version without "-release" accepts each release of the version.
+ */
+typedef struct
+{
+    char name[RAT_NAME_MAX + 1];
+    char version[RAT_VERSION_MAX + 1]; // "" when each version is good enough
+    long release;                      // 0 when each release of the version is good enough
+} rat_depend_t;
+
 /** the fields of .RATINFO */
 typedef struct
 {
@@ -70,6 +87,9 @@ typedef struct
     char *licence;
     uint64_t installed_size; // bytes, the sum of the file sizes at most
     char *installed;         // an installed package: the UTC time of the install
+    rat_depend_t *depends;   // the packages it needs, in the order of the field
+    int depend_count;
+    bool as_depend;          // an installed package: only other packages need it
 } rat_info_t;
 
 /** a package file that was read and checked */
@@ -116,6 +136,14 @@ typedef struct
     const rat_remote_t *remote; // the newer version, in the index
 } rat_upgradable_t;
 
+/** a package that rat_resolve puts in the order of the installs */
+typedef struct
+{
+    const rat_remote_t *remote; // the version of the index, which the step installs
+    bool installed;             // another version is installed now
+    bool as_depend;             // no name of the list asked for it: only other packages need it
+} rat_step_t;
+
 /** an open root folder */
 typedef struct rat rat_t;
 
@@ -134,6 +162,22 @@ typedef void (*rat_progress_t)(void *context, const char *file, uint64_t done, u
 
 /** rat_install_file: replace an installed package with an older version */
 #define RAT_DOWNGRADE 0x2
+
+/**
+ * rat_install_file, rat_remove: do not check the depends. without it, a
+ * package whose depends are not installed is refused, and so are a
+ * version that an installed package cannot use and the remove of a
+ * package that an installed package needs.
+ */
+#define RAT_NODEPS 0x4
+
+/**
+ * rat_install_file: the package is installed because another package
+ * needs it. a new install is marked so; an installed package keeps its
+ * mark. without it, the package is marked as one that the person asked
+ * for.
+ */
+#define RAT_DEPEND 0x8
 
 /**
  * open a root folder.
@@ -178,7 +222,7 @@ void rat_package_free(rat_package_t *package);
  * installed, upgrade it: the files of the old version that the new one
  * does not have go, in the same change. the same version is refused.
  * @param flags RAT_FORCE, RAT_DOWNGRADE (accept an older version than
- *        the installed one), or 0.
+ *        the installed one), RAT_NODEPS, RAT_DEPEND, or 0.
  * @param note gets a line for each thing the person must know (may be NULL).
  * @return 0, or -1 with nothing changed.
  */
@@ -187,11 +231,13 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
 
 /**
  * remove an installed package: its files, its links, and its folders that
- * are then empty and that the base or another package does not use.
+ * are then empty and that the base or another package does not use. a
+ * package that an installed package needs is refused.
+ * @param flags RAT_NODEPS (remove it also when other packages need it), or 0.
  * @param note gets a line for each file that was changed after the install.
  * @return 0, or -1 with nothing changed.
  */
-int rat_remove(rat_t *rat, const char *name, rat_note_t note, void *context,
+int rat_remove(rat_t *rat, const char *name, unsigned flags, rat_note_t note, void *context,
                rat_error_t *err);
 
 /**
@@ -214,6 +260,13 @@ int rat_info(rat_t *rat, const char *name, rat_info_t *info_out, rat_error_t *er
  */
 int rat_files(rat_t *rat, const char *name, rat_entry_t **entries_out, int *count_out,
               rat_error_t *err);
+
+/**
+ * change the mark of an installed package: installed because the person
+ * asked for it, or only because other packages need it.
+ * @return 0, or -1 (also when it is not installed).
+ */
+int rat_set_reason(rat_t *rat, const char *name, bool as_depend, rat_error_t *err);
 
 /**
  * which package owns a path.
@@ -240,6 +293,18 @@ int rat_verify(rat_t *rat, const char *name, rat_note_t note, void *context, int
  * than "/".
  */
 bool rat_root_in_ram(const rat_t *rat);
+
+/**
+ * true if a version is good enough for a depend: it is the version of
+ * the depend or newer.
+ */
+bool rat_depend_satisfied(const rat_depend_t *depend, const char *version, long release);
+
+/**
+ * the text of a depend: "lua", or "lua (>= 5.4)".
+ * @param out gets the text; RAT_NAME_MAX + RAT_VERSION_MAX + 32 bytes are enough.
+ */
+void rat_depend_text(const rat_depend_t *depend, char *out, size_t size);
 
 /** release the strings of an info (not the struct itself). */
 void rat_info_free(rat_info_t *info);
@@ -315,7 +380,7 @@ int rat_index_load(rat_t *rat, rat_index_t *index, rat_error_t *err);
  * rat_install_file does. the file leaves the cache after the install.
  * a package that has the version of the index is refused before the
  * download.
- * @param flags RAT_FORCE, RAT_DOWNGRADE, or 0.
+ * @param flags RAT_FORCE, RAT_DOWNGRADE, RAT_NODEPS, RAT_DEPEND, or 0.
  * @param note gets the notes of the install (may be NULL).
  * @param progress gets the progress of the download (may be NULL).
  * @param context goes to note and to progress.
@@ -333,6 +398,33 @@ int rat_install_name(rat_t *rat, const char *name, unsigned flags, rat_note_t no
  */
 int rat_upgradable(rat_t *rat, const rat_index_t *index, rat_upgradable_t **items_out,
                    int *count_out, rat_error_t *err);
+
+/**
+ * the installs that put packages of the index on the root, with the
+ * packages that they need: each package comes after the packages that
+ * it needs. a depend that an installed version satisfies gets no step.
+ * a named package always gets a step, also when it is installed.
+ * @param names the packages that the person asked for.
+ * @param steps_out gets an array to free with rat_steps_free; its remote
+ *        pointers point into the index, so free it first.
+ * @return 0, or -1: a name or a depend that the index does not have, a
+ *         version in the index that is too old, or packages that need
+ *         each other in a circle.
+ */
+int rat_resolve(rat_t *rat, const rat_index_t *index, const char *const *names, int count,
+                rat_step_t **steps_out, int *count_out, rat_error_t *err);
+
+/**
+ * the installed packages that nothing needs now: those marked as a
+ * depend that no package that the person asked for needs, directly or
+ * through other packages. sorted by name.
+ * @param infos_out gets an array to free with rat_infos_free.
+ * @return 0, or -1.
+ */
+int rat_unneeded(rat_t *rat, rat_info_t **infos_out, int *count_out, rat_error_t *err);
+
+/** release an array from rat_resolve. */
+void rat_steps_free(rat_step_t *steps);
 
 /** release an array from rat_upgradable. */
 void rat_upgradables_free(rat_upgradable_t *items, int count);

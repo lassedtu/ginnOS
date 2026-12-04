@@ -31,6 +31,24 @@ release = 1
 | `release` | a number from 1. Make it larger when the package changes and the version does not, so that `rat upgrade` installs it |
 | `name` | the package name, if it is not the name of the port folder |
 | `arch` | `any` for a package with no machine code; else leave it out |
+| `depends` | the packages that this one needs, with commas between them; leave it out when there are none |
+
+Each item of `depends` is a package name, with the oldest version that
+works in parentheses if an older one does not:
+
+```
+depends = zlib, lua (>= 5.4), ca-certificates (>= 2026.01-2)
+```
+
+Only `>=` is accepted. A version without `-release` accepts each release
+of that version and every later version. A package can name at most 64
+packages, and not itself. `rat install` installs the packages that a
+package needs before the package.
+
+`depends` is about the files on the running system: data, certificates,
+or a program that the package starts. ginnOS programs are linked
+statically, so a library from the sysroot that the program links is not
+a depend.
 
 The version comes from the `<NAME>_VERSION="..."` line in the port's
 `build.sh`. A name has 1 to 32 characters from `a-z`, `0-9`, `+`, `.` and

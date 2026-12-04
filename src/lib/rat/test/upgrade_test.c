@@ -153,7 +153,7 @@ static void test_upgrade_refused(void)
     CHECK(still_up1(rat) && has_text(at("root/bin/up-new"), "other\n"));
 
     // a file of the new version that is on the disk and no package owns
-    CHECK(rat_remove(rat, "other", NULL, NULL, &err) == 0);
+    CHECK(rat_remove(rat, "other", 0, NULL, NULL, &err) == 0);
     write_text(at("root/bin/up-new"), "mine\n");
     CHECK(install(rat, at("up2.rat"), 0, NULL, &err) == -1 &&
           contains(err.message, "no package owns it"));
@@ -251,7 +251,7 @@ static void test_settings(void)
 
     // remove keeps the changed settings files and removes the others
     notes = (notes_t){0};
-    CHECK(rat_remove(rat, "conf", keep_note, &notes, &err) == 0);
+    CHECK(rat_remove(rat, "conf", 0, keep_note, &notes, &err) == 0);
     CHECK(notes.count == 2 && contains(notes.last, "same.conf was changed, so it stays"));
     CHECK(has_text(at("root/etc/conf/main.conf"), "mine\n"));
     CHECK(has_text(at("root/etc/conf/same.conf"), "mine s\n"));
@@ -269,7 +269,7 @@ static void test_settings(void)
     CHECK(has_text(at("root/etc/conf/plain.conf"), "p2\n"));
 
     // --force replaces them
-    CHECK(rat_remove(rat, "conf", NULL, NULL, &err) == 0);
+    CHECK(rat_remove(rat, "conf", 0, NULL, NULL, &err) == 0);
     CHECK(!exists(at("root/etc/conf/main.conf.ratnew")));
     CHECK(!exists(at("root/etc/conf/same.conf.ratnew")));
     CHECK(install(rat, at("conf2.rat"), RAT_FORCE, NULL, &err) == 0);

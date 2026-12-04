@@ -54,11 +54,19 @@ void ratinfo_text(char *out, size_t size, const char *name, const char *version,
 /** start a package: open it and write .RATINFO */
 gzFile start_package(const char *path, const char *name, const char *version);
 
+/** start_package with a depends field (NULL for none) */
+gzFile start_package_needing(const char *path, const char *name, const char *version,
+                             const char *depends);
+
 /**
  * the package <name>: bin/<name>, a link bin/<name>-link to it, and the
  * folder share/<name> with a document.
  */
 void make_demo(const char *path, const char *name, const char *version);
+
+/** make_demo with a depends field (NULL for none) */
+void make_demo_needing(const char *path, const char *name, const char *version,
+                       const char *depends);
 
 /** write a text file */
 void write_text(const char *path, const char *text);
@@ -87,9 +95,27 @@ rat_t *open_root(void);
 /** install a package file, with the notes in notes (may be NULL) */
 int install(rat_t *rat, const char *file, unsigned flags, notes_t *notes, rat_error_t *err);
 
+/** a package of the test repository */
+typedef struct
+{
+    const char *name;
+    const char *version;
+    const char *depends; // the depends field, or NULL
+} repo_package_t;
+
+/**
+ * a new repository in the work folder (repo/): a make_demo package for
+ * each item, and an index with the sequence that the test key signs.
+ */
+void make_repo(unsigned sequence, const repo_package_t *packages, int count);
+
+/** new_root, with the test key and a repos.conf for the repository */
+void new_repo_root(void);
+
 /** the test groups of the other test files; main in rat_test.c runs them */
 void test_signatures(void);
 void test_index(void);
 void test_repository(void);
 void test_versions(void);
 void test_upgrades(void);
+void test_depends(void);

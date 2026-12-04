@@ -51,6 +51,42 @@ int rat_info(rat_t *rat, const char *name, rat_info_t *info_out, rat_error_t *er
     return result;
 }
 
+int rat_set_reason(rat_t *rat, const char *name, bool as_depend, rat_error_t *err)
+{
+    if (!rat->writable)
+    {
+        return rat_fail(err, "the root is open for queries only");
+    }
+    rat_info_t info;
+    if (rat_info(rat, name, &info, err) != 0)
+    {
+        return -1;
+    }
+    rat_info_free(&info);
+    char *path = record_path(rat, name, "info");
+    char *text = path ? rat_read_file(path, RAT_RATINFO_MAX, NULL) : NULL;
+    conf_t *conf = text ? conf_from_text(NULL, text) : NULL;
+    char *changed = NULL;
+    if (conf && conf_set(conf, "package", "reason", as_depend ? "depend" : "user") == 0)
+    {
+        changed = conf_user_text(conf);
+    }
+    int result = 0;
+    if (!changed)
+    {
+        result = rat_fail(err, "cannot read the record of %s", name);
+    }
+    else if (rat_write_file(path, changed, strlen(changed), 0644) != 0)
+    {
+        result = rat_fail(err, "cannot write the record of %s: %s", name, strerror(errno));
+    }
+    free(changed);
+    conf_free(conf);
+    free(text);
+    free(path);
+    return result;
+}
+
 int rat_files(rat_t *rat, const char *name, rat_entry_t **entries_out, int *count_out,
               rat_error_t *err)
 {

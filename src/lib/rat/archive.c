@@ -433,6 +433,14 @@ static int read_ratinfo(reader_t *r, const char *arch, rat_package_t *package)
     {
         return rat_fail(r->err, "%s: .RATINFO has the field \"installed\"", r->file);
     }
+    // the reason belongs to the record of an install, as "installed" does
+    conf_t *conf = conf_from_text(NULL, package->ratinfo);
+    bool has_reason = !conf || conf_get(conf, "package", "reason", NULL) != NULL;
+    conf_free(conf);
+    if (has_reason)
+    {
+        return rat_fail(r->err, "%s: .RATINFO has the field \"reason\"", r->file);
+    }
     if (arch && strcmp(package->info.arch, "any") != 0 && strcmp(package->info.arch, arch) != 0)
     {
         return rat_fail(r->err, "%s: the package is for %s, not for %s", r->file,
