@@ -3,7 +3,8 @@
 ginnOS is getting support for computers with several cores (SMP). The
 work follows the Linux design on x86, in a smaller form, and comes in
 steps (M0 to M5). This page describes what is built. Today ginnOS starts
-all the cores, but runs processes only on the boot core.
+all the cores and runs processes on each of them. Interrupts from devices
+still go to the boot core.
 
 | Step | What it adds | State |
 | --- | --- | --- |
@@ -11,7 +12,7 @@ all the cores, but runs processes only on the boot core.
 | M1 | locks that work across cores | built |
 | M2 | the other cores start | built |
 | M3 | page table changes reach every core (TLB shootdown) | built |
-| M4 | a run queue on each core, and the scheduler on all cores | to do |
+| M4 | a run queue on each core, and the scheduler on all cores | built |
 | M5 | load balancing, interrupts on all cores | to do |
 
 ## Per-CPU data
@@ -146,8 +147,9 @@ The local APIC timer of each AP runs at the rate the boot core measured,
 on its own vector, `LOCAL_TIMER_VECTOR` (`0xEC`, as in Linux). Only the
 boot core's timer, on the vector of IRQ 0, counts the system time.
 
-Then the core calls `cpu_ap_main()`, which sets `online` and waits in an
-idle loop with interrupts on. M3 gives it processes.
+Then the core calls `cpu_ap_main()`, which sets `online` and becomes the
+idle task of the core (see
+[The scheduler on all cores](#the-scheduler-on-all-cores)).
 
 ### Boot options
 
@@ -187,8 +189,8 @@ second panics with "spinlock: held too long".
 
 ### The scheduler lock
 
-`sched_lock` guards the ready queue, the state of each process and the
-list of each wait queue. It is the innermost lock: code that holds it
+`sched_lock` guards the run queues of all cores, the state of each
+process and the list of each wait queue. It is the innermost lock: code that holds it
 takes no other lock.
 
 The context switch happens with `sched_lock` held, and the process that
@@ -225,7 +227,7 @@ clear it in between.
 
 | Lock | Guards | Linux |
 | --- | --- | --- |
-| `sched_lock` | the ready queue, process states, wait queue lists, timed queue deadlines | the run queue lock |
+| `sched_lock` | the run queues, process states, wait queue lists, timed queue deadlines | the run queue lock |
 | `signal_lock` (`signal_state_lock()`) | pending and blocked masks, handlers, stop and continue, the exit and exec state of a thread group, waitpid reports | `sighand->siglock` |
 | the process table lock | the process table | `tasklist_lock` |
 | the page lock of a user space (`vmas.lock`) | the areas and the page tables, against page faults in other threads | `mm->page_table_lock` |
@@ -316,10 +318,80 @@ target that waits for the same lock, also with interrupts off, cannot
 take the IPI. So a core that spins in `spin_lock()` also does a pending
 flush (`tlb_poll()`), and the caller gets its answer.
 
-### Still for later steps
+## The scheduler on all cores
 
-Processes run only on the boot core. When they run on several cores, the
-parent of a process that exits can call `waitpid` on another core while
-the process still runs on its kernel stack; M3 makes the next process on
-the core free the stack. Interrupts from devices stay on the boot core
-until M5. A panic does not stop the other cores yet.
+Each core has a run queue in its `cpu_t` (`run_head`, `run_tail`,
+`run_count`) and an idle task, and runs the processes of its own queue in
+turn. One lock, `sched_lock`, guards all the queues. Linux has a lock in
+each run queue; ginnOS can split the lock later if it is contended.
+
+The idle task of the boot core has a static stack. On the other cores,
+the code that starts the core becomes its idle task, on the stack the
+core started on (`scheduler_run_core()`). The idle task is never in a
+queue, so it stays on its core.
+
+### Where a process runs
+
+`scheduler_ready_locked()` picks a core with `select_core()`:
+
+1. A process that ran before goes back to its last core if that core is
+   idle, because the cache of the core can still hold its data.
+2. Else the first idle core gets it.
+3. Else a process that ran before goes to its last core, and a new
+   process goes to the core with the fewest processes (running and
+   queued).
+
+A process stays on the core it was given until it sleeps. Moving work
+from a busy core to an idle one is M5.
+
+### Waking an idle core
+
+An idle core halts until an interrupt. When another core puts a process
+in its queue, it sends the idle core a reschedule IPI on
+`RESCHEDULE_VECTOR` (`0xFD`, as in Linux). The idle loop tests its queue
+with interrupts off and then runs `sti; hlt` (`arch_safe_halt()`), so an
+IPI that comes after the test still ends the halt. A busy core takes the
+new process at its next tick.
+
+### Time slices
+
+The local APIC timer of each core calls `scheduler_tick()` for that core
+and counts the time of the process that runs there. The timer of the boot
+core also counts the system time (IRQ 0). If the boot core falls back to
+the PIT, the other cores have no timer: they cannot end a time slice, so
+they run no processes and only halt.
+
+### Exit and the kernel stack
+
+An exit marks the process a zombie and wakes the parent before the core
+switches away from the kernel stack of the process. The parent can run
+`waitpid` on another core at once. So each process has an `on_cpu` flag,
+as in Linux: the switch to the process sets it, and the next process on
+that core clears it when the switch has ended (`finish_switch()`).
+`process_destroy()` waits until `on_cpu` is clear before it frees the
+stack.
+
+The kernel reaps orphan zombies on any core. It takes each one under the
+process table lock and marks it `reaped`, so two cores cannot free the
+same zombie, and it leaves a zombie whose `on_cpu` is still set for a
+later pass.
+
+A thread that exits loads the kernel's page tables before it drops its
+reference to the user space, because another thread on another core can
+drop the last reference and free the page tables at once.
+
+### Signals to a thread on another core
+
+A thread acts on a signal when it returns to user mode. If the thread
+runs on another core, the sender sends that core a reschedule IPI
+(`scheduler_kick()`, Linux's `kick_process`). The return from the IPI
+delivers the signal, so the thread does not run to the end of its time
+slice first.
+
+## Still for later steps
+
+A process stays on its core until it sleeps, so a core with a long queue
+does not give work to an idle core yet. Interrupts from devices stay on
+the boot core. M5 adds load balancing between the run queues and spreads
+the interrupts over the cores. A panic does not stop the other cores
+yet.
