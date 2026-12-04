@@ -80,6 +80,7 @@ void arch_cpu_model(char *buffer, size_t size);
 typedef enum
 {
     ARCH_IPI_TLB_FLUSH, // do the TLB flush that tlb.c asks for
+    ARCH_IPI_RESCHEDULE, // enter the kernel: a process is ready, or has a signal
 } arch_ipi_t;
 
 /**

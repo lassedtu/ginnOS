@@ -20,7 +20,7 @@ and the credentials.
 | State | Meaning |
 | --- | --- |
 | `NEW` | made, but not ready to run yet |
-| `READY` | in the ready queue |
+| `READY` | in the run queue of a core |
 | `RUNNING` | on the CPU |
 | `BLOCKED` | waits for an event: data, a child, a timer |
 | `STOPPED` | stopped by a signal, until `SIGCONT` |
@@ -44,9 +44,10 @@ init collects each child that ends, so no zombie stays.
 
 ## The scheduler
 
-The scheduler is round robin: one ready queue, first in, first out. The
-timer interrupts 100 times a second. A process runs for its time slice,
-then goes to the end of the queue:
+The scheduler is round robin. Each core has a run queue, first in, first
+out, and runs only the processes of its own queue. The timer of each core
+interrupts 100 times a second. A process runs for its time slice, then
+goes to the end of the queue:
 
 | `nice` | Time slice |
 | --- | --- |
@@ -54,8 +55,10 @@ then goes to the end of the queue:
 | 0 | 2 ticks (20 ms) |
 | 1 to 19 | 1 tick (10 ms) |
 
-A process that blocks gives the CPU away at once. When the queue is
-empty, the idle process halts the CPU until the next interrupt.
+A process that blocks gives the core away at once. When the queue is
+empty, the idle task of the core halts it until the next interrupt. How a
+process that becomes ready gets a core is in
+[Several cores](smp.md#where-a-process-runs).
 
 ## Sleep and wake
 

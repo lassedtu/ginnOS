@@ -217,6 +217,9 @@ void arch_cpu_send_ipi(const cpu_t *cpu, arch_ipi_t ipi)
     case ARCH_IPI_TLB_FLUSH:
         apic_send_ipi((uint8_t)cpu->apic_id, TLB_FLUSH_VECTOR);
         break;
+    case ARCH_IPI_RESCHEDULE:
+        apic_send_ipi((uint8_t)cpu->apic_id, RESCHEDULE_VECTOR);
+        break;
     }
 }
 
@@ -239,7 +242,7 @@ void smp_ap_entry(cpu_t *cpu)
     arch_fpu_init_core();
     syscall_init_core();
     double_fault_init_core(cpu->index, double_fault_stacks[cpu->index] + KERNEL_STACK_SIZE);
-    apic_init_ap();
+    bool has_timer = apic_init_ap();
 
-    cpu_ap_main(cpu);
+    cpu_ap_main(cpu, has_timer);
 }

@@ -19,6 +19,9 @@
 /** the vector of the IPI that asks a core to flush its TLB (Linux's CALL_FUNCTION_VECTOR) */
 #define TLB_FLUSH_VECTOR 0xFC
 
+/** the vector of the IPI that wakes a core to run a process or act on a signal (as in Linux) */
+#define RESCHEDULE_VECTOR 0xFD
+
 /**
  * change from the 8259 PICs to the APICs. call with interrupts off, after
  * acpi_init (it needs the MADT) and mmio_init.
@@ -59,8 +62,9 @@ void apic_set_irq_level(uint32_t irq);
  * mask LINT0, LINT1 and the error interrupt, and start its timer on
  * LOCAL_TIMER_VECTOR at the rate the boot core measured (if the boot core
  * uses its timer). call it on that core, after apic_init on the boot core.
+ * @return true if the timer of the core runs.
  */
-void apic_init_ap(void);
+bool apic_init_ap(void);
 
 /**
  * send INIT to a core: it stops and waits for a startup IPI.

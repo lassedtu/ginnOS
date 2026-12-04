@@ -59,6 +59,13 @@ void arch_halt(void)
     __asm__ __volatile__("hlt");
 }
 
+void arch_safe_halt(void)
+{
+    // sti enables interrupts only after the next instruction, so no
+    // interrupt comes between the two
+    __asm__ __volatile__("sti; hlt" : : : "memory");
+}
+
 void arch_halt_forever(void)
 {
     for (;;)

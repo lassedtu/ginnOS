@@ -37,9 +37,9 @@ user_space_t *user_space_get(user_space_t *space);
 
 /**
  * remove a user from a space. the last user frees it: its pages, its page
- * tables and the object. if the current process uses the space, the CPU
- * moves to the kernel's page tables first; the caller then sets its own
- * space pointer to NULL.
+ * tables and the object. a process that lets go of its own space must
+ * load other page tables first (user_space_activate), because a thread on
+ * another core can free the space at once.
  * @param space the space, or NULL (nothing is done).
  */
 void user_space_put(user_space_t *space);

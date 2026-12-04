@@ -656,6 +656,17 @@ static bool futex_join(volatile pid_t *tid)
     return true;
 }
 
+/**
+ * give a new thread the time to reach FUTEX_WAIT. spin() is not enough:
+ * with several cores the thread runs on another core, and sched_yield()
+ * returns at once.
+ */
+static void let_it_sleep(void)
+{
+    struct timespec span = {0, 50 * 1000 * 1000};
+    nanosleep(&span, NULL);
+}
+
 static int test_futex(void)
 {
     futex_word = 1;
@@ -682,7 +693,7 @@ static int test_futex(void)
     wait_result = 1;
     volatile pid_t tid = 0;
     start(wait_on_word, NULL, &tid);
-    spin(10);
+    let_it_sleep();
     futex_word = 1;
     long woken = futex(&futex_word, FUTEX_WAKE, 1, NULL);
     join(&tid);
@@ -697,7 +708,7 @@ static int test_futex(void)
     futex_word = 0;
     wait_result = 1;
     pid_t thread = start(wait_on_word, NULL, &tid);
-    spin(10);
+    let_it_sleep();
     _syscall(SYS_TGKILL, getpid(), thread, SIGUSR1, 0, 0);
     join(&tid);
     if (wait_result != -EINTR)

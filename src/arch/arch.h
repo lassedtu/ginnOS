@@ -54,6 +54,14 @@ bool arch_irqs_enabled(void);
 void arch_halt(void);
 
 /**
+ * enable interrupts and halt until the next interrupt, as one step: an
+ * interrupt that comes after the last check of the caller still ends the
+ * halt (Linux's safe_halt). call it with interrupts disabled; they are
+ * enabled when it returns.
+ */
+void arch_safe_halt(void);
+
+/**
  * disable interrupts and halt permanently.
  * used for fatal error paths where execution must stop.
  */

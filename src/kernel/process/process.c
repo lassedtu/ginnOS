@@ -24,7 +24,7 @@ static process_t *proc_table[PROCESS_MAX];
 // next PID to assign (monotonically increasing).
 static uint32_t next_pid = 1;
 
-// orphan zombies waiting for process_reap_orphans (changed with IRQs masked)
+// orphan zombies waiting for process_reap_orphans (atomic)
 static volatile uint32_t orphan_zombies;
 
 // guards slot ownership (a slot's state leaving or entering UNUSED, and its
@@ -300,10 +300,19 @@ void process_release_resources(process_t *proc)
     free_argv(proc->argv);
     proc->argv = NULL;
 
-    // let go of the user memory; the last user frees it (a process that
-    // frees its own moves to the kernel's page tables first)
-    user_space_put(proc->space);
+    // let go of the user memory; the last user frees it. a process that
+    // lets go of its own moves to the kernel's page tables first: another
+    // thread on another core can free the space at once. masked, so a
+    // switch back to the process does not load the space again
+    user_space_t *space = proc->space;
+    uint32_t flags = arch_irq_save();
     proc->space = NULL;
+    if (proc == process_current() && cpu_current()->active_space == space)
+    {
+        user_space_activate(NULL);
+    }
+    arch_irq_restore(flags);
+    user_space_put(space);
 
     fs_context_put(proc->fs);
     proc->fs = NULL;
@@ -332,6 +341,19 @@ void process_destroy(process_t *proc)
     if (!proc)
     {
         return;
+    }
+
+    KASSERT(proc != process_current(), "process_destroy of the current process");
+
+    // an exit wakes the parent before the core switches away from the
+    // stack; the parent can be on another core
+    while (__atomic_load_n(&proc->on_cpu, __ATOMIC_ACQUIRE))
+    {
+        // the core that switches away can wait for this one to flush
+        uint32_t flags = arch_irq_save();
+        tlb_poll();
+        arch_irq_restore(flags);
+        __asm__ volatile("pause");
     }
 
     process_release_resources(proc);
@@ -387,9 +409,13 @@ void process_orphan_children(process_t *parent)
 
         if (child->state == PROC_STATE_ZOMBIE && child->threads == 0)
         {
-            // a group that ended and was never reaped: nobody else will, so
-            // destroy it below
-            zombies[zombie_count++] = child;
+            if (!child->reaped)
+            {
+                // a group that ended and was never reaped: nobody else
+                // will, so destroy it below
+                child->reaped = true;
+                zombies[zombie_count++] = child;
+            }
         }
         else if (parent->tgid != PID_INIT && process_init_alive())
         {
@@ -413,32 +439,39 @@ void process_orphan_children(process_t *parent)
 
 void process_note_orphan_zombie(void)
 {
-    KASSERT(!arch_irqs_enabled(), "process_note_orphan_zombie: interrupts enabled");
-    orphan_zombies++;
+    atomic_inc(&orphan_zombies);
 }
 
 void process_reap_orphans(void)
 {
-    if (orphan_zombies == 0)
+    if (__atomic_load_n(&orphan_zombies, __ATOMIC_RELAXED) == 0)
     {
         return;
     }
 
     for (int i = 0; i < PROCESS_MAX; i++)
     {
-        process_t *proc = proc_table[i];
-        if (!proc)
+        // the reaped flag, set under the table lock, makes sure that only
+        // one core takes each orphan. an orphan that is still on a core is
+        // left for a later call
+        process_t *proc = NULL;
+        uint32_t flags = spin_lock_irqsave(&table_lock);
+        process_t *slot = proc_table[i];
+        if (slot && slot->state == PROC_STATE_ZOMBIE && slot->parent_pid == PID_NONE &&
+            !slot->reaped && !__atomic_load_n(&slot->on_cpu, __ATOMIC_ACQUIRE))
         {
-            continue;
+            slot->reaped = true;
+            proc = slot;
         }
-        if (proc->state == PROC_STATE_ZOMBIE && proc->parent_pid == PID_NONE &&
-            proc != cpu_current()->current)
+        spin_unlock_irqrestore(&table_lock, flags);
+
+        if (proc)
         {
             // an orphan released everything else before it exited, so only
             // its stack and slot are left and nothing here can sleep
             KASSERT(!proc->space, "orphan zombie still has an address space");
             process_destroy(proc);
-            orphan_zombies--;
+            __atomic_sub_fetch(&orphan_zombies, 1, __ATOMIC_RELAXED);
         }
     }
 }

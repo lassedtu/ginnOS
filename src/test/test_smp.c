@@ -8,6 +8,7 @@
 
 #include "kernel/acpi/acpi.h"
 #include "kernel/cpu/cpu.h"
+#include "kernel/process/process.h"
 
 KTEST(smp_every_core_of_the_madt_is_online)
 {
@@ -35,4 +36,20 @@ KTEST(smp_every_core_of_the_madt_is_online)
 KTEST(smp_the_boot_core_runs_the_tests)
 {
     KEXPECT(cpu_current() == &cpus[0]);
+}
+
+KTEST(smp_every_core_runs_the_scheduler)
+{
+    // each core with a timer (all of them in QEMU) has an idle task. a core
+    // sets it up just after it is online, so the test waits a little
+    for (uint32_t i = 0; i < cpu_count; i++)
+    {
+        for (uint32_t wait = 0; wait < 1000000 && !__atomic_load_n(&cpus[i].idle, __ATOMIC_ACQUIRE);
+             wait++)
+        {
+            __asm__ volatile("pause");
+        }
+        KEXPECT(cpus[i].idle != NULL);
+        KEXPECT(cpus[i].idle->cpu == i);
+    }
 }
