@@ -5,8 +5,8 @@
  * the boot core starts the cores in the order of the ACPI MADT, one at a
  * time. each core gets its cpu_t and a stack, and the arch code
  * starts it (arch_cpu_start). a core that does not answer is left out,
- * and the cores after it are not started. for now each core waits in its
- * idle loop; the scheduler does not give it processes yet.
+ * and the cores after it are not started. each core then runs processes
+ * from its own run queue (scheduler.c).
  */
 
 #include "kernel/cpu/cpu.h"
