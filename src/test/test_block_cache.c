@@ -41,34 +41,40 @@ static block_device_t ram_device = {
     .flush = ram_flush,
 };
 
-static block_cache_t cache;
+// on the heap: the i686 test kernel must end below the EBDA
+static block_cache_t *cache;
 static uint8_t sector[2 * BLOCK_CACHE_SECTOR];
 
 KTEST(block_cache_hits_and_writes_through)
 {
     ram = kcalloc(RAM_SECTORS, BLOCK_CACHE_SECTOR);
-    KEXPECT(ram != NULL);
-    if (!ram)
+    cache = kmalloc(sizeof(*cache));
+    KEXPECT(ram != NULL && cache != NULL);
+    if (!ram || !cache)
+    {
+        kfree(ram);
+        kfree(cache);
         return;
+    }
     for (uint32_t i = 0; i < RAM_SECTORS; i++)
         ram[i * BLOCK_CACHE_SECTOR] = (uint8_t)i;
 
-    KEXPECT(kerr_ok(block_cache_init(&cache, &ram_device)));
+    KEXPECT(kerr_ok(block_cache_init(cache, &ram_device)));
     device_reads = 0;
 
     // the first read goes to the device, the second does not
-    KEXPECT(block_device_read(&cache.block, 5, 2, sector));
+    KEXPECT(block_device_read(&cache->block, 5, 2, sector));
     KEXPECT_EQ(sector[0], 5);
     KEXPECT_EQ(sector[BLOCK_CACHE_SECTOR], 6);
-    KEXPECT(block_device_read(&cache.block, 5, 2, sector));
+    KEXPECT(block_device_read(&cache->block, 5, 2, sector));
     KEXPECT_EQ(device_reads, 2);
-    KEXPECT_EQ(cache.hits, 2);
+    KEXPECT_EQ(cache->hits, 2);
 
     // a write reaches the device at once, and a cached read sees it
     memset(sector, 0xAB, BLOCK_CACHE_SECTOR);
-    KEXPECT(block_device_write(&cache.block, 6, 1, sector));
+    KEXPECT(block_device_write(&cache->block, 6, 1, sector));
     KEXPECT_EQ(ram[6 * BLOCK_CACHE_SECTOR], 0xAB);
-    KEXPECT(block_device_read(&cache.block, 6, 1, sector));
+    KEXPECT(block_device_read(&cache->block, 6, 1, sector));
     KEXPECT_EQ(sector[0], 0xAB);
     KEXPECT_EQ(device_reads, 2);
 
@@ -76,22 +82,23 @@ KTEST(block_cache_hits_and_writes_through)
     // goes, the recently used one stays
     uint32_t set = 7;
     for (uint32_t way = 0; way < BLOCK_CACHE_WAYS; way++)
-        block_device_read(&cache.block, set + way * BLOCK_CACHE_SETS, 1, sector);
-    block_device_read(&cache.block, set, 1, sector); // used again: newest
+        block_device_read(&cache->block, set + way * BLOCK_CACHE_SETS, 1, sector);
+    block_device_read(&cache->block, set, 1, sector); // used again: newest
     device_reads = 0;
-    block_device_read(&cache.block, set + BLOCK_CACHE_WAYS * BLOCK_CACHE_SETS, 1, sector);
+    block_device_read(&cache->block, set + BLOCK_CACHE_WAYS * BLOCK_CACHE_SETS, 1, sector);
     KEXPECT_EQ(device_reads, 1);
-    block_device_read(&cache.block, set, 1, sector);
+    block_device_read(&cache->block, set, 1, sector);
     KEXPECT_EQ(device_reads, 1);                     // still cached
-    block_device_read(&cache.block, set + BLOCK_CACHE_SETS, 1, sector);
+    block_device_read(&cache->block, set + BLOCK_CACHE_SETS, 1, sector);
     KEXPECT_EQ(device_reads, 2);                     // the one evicted
     KEXPECT_EQ(sector[0], (uint8_t)(set + BLOCK_CACHE_SETS));
 
     // fsync and sync flush the cache: the flush must reach the drive
     device_flushes = 0;
-    KEXPECT(block_device_flush(&cache.block));
+    KEXPECT(block_device_flush(&cache->block));
     KEXPECT_EQ(device_flushes, 1);
 
-    kfree(cache.data);
+    kfree(cache->data);
+    kfree(cache);
     kfree(ram);
 }

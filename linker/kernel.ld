@@ -86,7 +86,8 @@ SECTIONS
 
     kernel_end = .;
 
-    /* the image is loaded low and must end below the legacy video memory at
-     * 640 KiB. past it, a multiboot 2 loader finds no place to load it */
-    ASSERT(kernel_end - KERNEL_VIRT_BASE <= 0xA0000, "the kernel image ends past 640 KiB")
+    /* the image is loaded low and must end below the extended BIOS data
+     * area, which starts at 0x9FC00 in QEMU (and can start lower on a real
+     * BIOS). past it, a multiboot 2 loader finds no place to load it */
+    ASSERT(kernel_end - KERNEL_VIRT_BASE <= 0x9FC00, "the kernel image ends past 0x9FC00 (the EBDA)")
 }
