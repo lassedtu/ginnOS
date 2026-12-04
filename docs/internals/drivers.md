@@ -40,7 +40,10 @@ interrupts and the local APIC timer for the scheduler tick.
 A PCI driver attaches one handler to its device with `pci_irq_attach`.
 It uses the best method that the device and the CPU have: MSI-X, then
 MSI, then the shared INTx line. MSI and MSI-X need the local APIC.
-`/proc/interrupts` shows each device, its method and its count.
+`/proc/interrupts` shows each device, its method, its count and the core
+that handles it. On several cores, the kernel spreads the device
+interrupts over the cores after they start (see
+[Interrupts on all cores](smp.md#interrupts-on-all-cores)).
 
 ## Wait for a device
 

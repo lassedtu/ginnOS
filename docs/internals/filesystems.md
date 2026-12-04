@@ -138,12 +138,13 @@ A file that is removed while it is open stays until its last close.
 | File | What it shows |
 | --- | --- |
 | `/proc/meminfo` | the physical memory and the kernel heap |
-| `/proc/uptime` | the seconds since boot |
+| `/proc/uptime` | the seconds since boot, and the idle seconds of all cores together |
 | `/proc/pci` | the PCI functions |
-| `/proc/interrupts` | the device interrupts and their counts |
+| `/proc/interrupts` | the device interrupts: the name, the method, the vector or line, the count and the core |
 | `/proc/audio` | the sound device and its counters |
 | `/proc/net` | the network interfaces and their counters |
 | `/proc/cpuinfo` | the cores that run, with their local APIC ids |
+| `/proc/stat` | the ticks of all cores, then of each core: user, nice, system and idle, as on Linux |
 | `/proc/mounts` | the mounted file systems, one line each, as on Linux: the device, the mount point, the type, `rw 0 0`. The root device is `ram0` when the root is the image in RAM. |
 | `/proc/<pid>/status` | the name, state, parent and resources of a process |
 | `/proc/self` | the folder of the process that reads it |

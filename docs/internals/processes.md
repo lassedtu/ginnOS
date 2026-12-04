@@ -56,8 +56,9 @@ goes to the end of the queue:
 | 1 to 19 | 1 tick (10 ms) |
 
 A process that blocks gives the core away at once. When the queue is
-empty, the idle task of the core halts it until the next interrupt. How a
-process that becomes ready gets a core is in
+empty, the core takes a waiting process from the busiest other core, or
+its idle task halts it until the next interrupt. How a process that
+becomes ready gets a core, and how the cores balance their queues, is in
 [Several cores](smp.md#where-a-process-runs).
 
 ## Sleep and wake
