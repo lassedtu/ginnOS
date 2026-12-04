@@ -126,10 +126,52 @@ static void print_info(const rat_info_t *info)
     printf("Size:          %s\n", size);
     printf("Licence:       %s\n", info->licence[0] ? info->licence : "(not given)");
     printf("Description:   %s\n", info->description);
+    if (info->depend_count > 0)
+    {
+        printf("Depends:      ");
+        for (int i = 0; i < info->depend_count; i++)
+        {
+            char text[RAT_NAME_MAX + RAT_VERSION_MAX + 32];
+            rat_depend_text(&info->depends[i], text, sizeof(text));
+            printf("%s %s", i ? "," : "", text);
+        }
+        printf("\n");
+    }
     if (info->installed)
     {
         printf("Installed:     %s\n", info->installed);
+        printf("Reason:        %s\n",
+               info->as_depend ? "installed for another package" : "installed by name");
     }
+}
+
+/** print the installed packages that need a package, when there are some */
+static void print_needed_by(rat_t *rat, const char *name)
+{
+    rat_info_t *infos;
+    int count;
+    rat_error_t err;
+    if (rat_list(rat, &infos, &count, &err) != 0)
+    {
+        return;
+    }
+    int found = 0;
+    for (int i = 0; i < count; i++)
+    {
+        for (int j = 0; j < infos[i].depend_count; j++)
+        {
+            if (strcmp(infos[i].depends[j].name, name) == 0)
+            {
+                printf("%s %s", found ? "," : "Needed by:    ", infos[i].name);
+                found++;
+            }
+        }
+    }
+    if (found > 0)
+    {
+        printf("\n");
+    }
+    rat_infos_free(infos, count);
 }
 
 /**
@@ -189,6 +231,7 @@ int cmd_info(const options_t *options, int argc, char **argv)
     if (rat_info(rat, argv[0], &info, &err) == 0)
     {
         print_info(&info);
+        print_needed_by(rat, info.name);
         rat_info_free(&info);
     }
     else if (!print_from_index(rat, argv[0]))
