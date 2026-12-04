@@ -28,9 +28,20 @@
  * core can take a process from the queue while its registers are still
  * being saved. each caller restores its own interrupt state after the
  * release, because the context switch does not carry EFLAGS.
+ *
+ * load balancing (a small form of Linux's balance between run queues): a
+ * core whose queue is empty when it schedules takes a process from the
+ * core with the most load. a busy core checks the balance each
+ * BALANCE_INTERVAL ticks, and takes a process if another core has at
+ * least two more. while sched_lock is held, no process in a queue is on
+ * a core (the switch away from it ends before the lock is released), so
+ * a process can move between queues at any time under the lock.
  */
 
 spinlock_t sched_lock;
+
+// the ticks between two checks of the balance on a busy core (100 ms)
+#define BALANCE_INTERVAL 10
 
 // flag: scheduler is active (set after first process is scheduled).
 static int scheduler_active;
@@ -212,6 +223,47 @@ static cpu_t *select_core(const process_t *proc)
         return last;
     }
     return least ? least : cpu_current();
+}
+
+/**
+ * the core other than self with the most load that has a process in its
+ * queue, or NULL if there is none.
+ */
+static cpu_t *busiest_core(const cpu_t *self)
+{
+    cpu_t *busiest = NULL;
+    for (uint32_t i = 0; i < cpu_count; i++)
+    {
+        cpu_t *cpu = &cpus[i];
+        if (cpu == self || !cpu->idle || cpu->run_count == 0)
+        {
+            continue;
+        }
+        if (!busiest || core_load(cpu) > core_load(busiest))
+        {
+            busiest = cpu;
+        }
+    }
+    return busiest;
+}
+
+process_t *scheduler_pull_locked(cpu_t *cpu, uint32_t min_load)
+{
+    KASSERT(spin_is_held(&sched_lock), "scheduler_pull_locked without sched_lock");
+
+    cpu_t *busiest = busiest_core(cpu);
+    if (!busiest || core_load(busiest) < min_load)
+    {
+        return NULL;
+    }
+
+    // the head of the queue waited the longest, so the cache of that core
+    // is the least likely to still hold its data
+    process_t *proc = busiest->run_head;
+    queue_remove(proc);
+    queue_push(cpu, proc);
+    cpu->pulls++;
+    return proc;
 }
 
 /**
@@ -409,8 +461,13 @@ void schedule_locked(void)
 
     cpu_t *cpu = cpu_current();
     process_t *current = cpu->current;
-    process_t *next = queue_pop(cpu);
     bool keep = current && current != cpu->idle && current->state == PROC_STATE_RUNNING;
+    process_t *next = queue_pop(cpu);
+    if (!next && !keep && scheduler_pull_locked(cpu, 1))
+    {
+        // the core becomes idle: take a process that waits on another core
+        next = queue_pop(cpu);
+    }
 
     if (!next)
     {
@@ -499,6 +556,16 @@ void scheduler_tick(void)
     if (cpu->ticks_remaining > 0)
     {
         cpu->ticks_remaining--;
+    }
+
+    if (++cpu->balance_ticks >= BALANCE_INTERVAL)
+    {
+        // an idle core pulls when it schedules; this is for a busy core
+        cpu->balance_ticks = 0;
+        if (cpu->current != cpu->idle)
+        {
+            scheduler_pull_locked(cpu, core_load(cpu) + 2);
+        }
     }
 
     if (cpu->ticks_remaining == 0)
