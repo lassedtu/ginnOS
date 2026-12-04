@@ -8,6 +8,7 @@
 #include "kernel/cpu/cpu.h"
 #include "kernel/memory/heap.h"
 #include "kernel/memory/user_space.h"
+#include "kernel/panic.h"
 
 /*
  * each core has a run queue in its cpu_t and an idle task. a process that
@@ -33,15 +34,6 @@ spinlock_t sched_lock;
 
 // flag: scheduler is active (set after first process is scheduled).
 static int scheduler_active;
-
-// the idle task of the boot core. the idle task of a core runs when the
-// queue of the core is empty; it is never in a queue, so it stays on its
-// core. the other cores take theirs from the heap
-static process_t boot_idle;
-
-// the stack of the idle task of the boot core; the other cores use the
-// stack they start on
-static uint8_t idle_stack[KERNEL_STACK_SIZE] __attribute__((aligned(16)));
 
 /**
  * the idle loop of a core: halt until an interrupt, and run a process when
@@ -223,6 +215,25 @@ static cpu_t *select_core(const process_t *proc)
 }
 
 /**
+ * allocate the idle task of a core. the idle task runs when the queue of
+ * the core is empty; it is never in a queue, so it stays on its core. it
+ * is never freed. it comes from the heap and not from static memory, so
+ * that the i686 kernel image stays below 640 KiB.
+ * @return the task, or NULL if there is no memory.
+ */
+static process_t *alloc_idle(void)
+{
+    // the heap gives 4-byte alignment, and fpu_state needs 16 (fxsave):
+    // take 15 more bytes and round up
+    void *raw = kmalloc(sizeof(process_t) + 15);
+    if (!raw)
+    {
+        return NULL;
+    }
+    return (process_t *)(((uintptr_t)raw + 15) & ~(uintptr_t)15);
+}
+
+/**
  * set up the idle task of a core. call it with sched_lock held.
  */
 static process_t *make_idle(cpu_t *cpu, process_t *idle, uintptr_t stack)
@@ -244,23 +255,29 @@ void scheduler_init(void)
     spinlock_init(&sched_lock);
     scheduler_active = 0;
 
-    // the idle task of the boot core starts on a fresh stack at idle_entry
+    // the idle task of the boot core starts on a fresh stack at idle_entry;
+    // the other cores use the stack they start on. the stack comes from the
+    // heap, because kstack_alloc() has exactly one slot for each process
+    process_t *idle = alloc_idle();
+    void *raw = kmalloc(KERNEL_STACK_SIZE + 15);
+    if (!idle || !raw)
+    {
+        kernel_panic("scheduler: no memory for the idle task");
+    }
+    uintptr_t stack = ((uintptr_t)raw + 15) & ~(uintptr_t)15;
     uint32_t flags = spin_lock_irqsave(&sched_lock);
-    process_t *idle = make_idle(cpu_current(), &boot_idle, (uintptr_t)idle_stack);
+    make_idle(cpu_current(), idle, stack);
     spin_unlock_irqrestore(&sched_lock, flags);
     arch_setup_initial_stack(idle, idle_entry);
 }
 
 bool scheduler_run_core(void)
 {
-    // the heap gives 4-byte alignment, and fpu_state needs 16 (fxsave):
-    // take 15 more bytes and round up. the task is never freed
-    void *raw = kmalloc(sizeof(process_t) + 15);
-    if (!raw)
+    process_t *idle = alloc_idle();
+    if (!idle)
     {
         return false;
     }
-    process_t *idle = (process_t *)(((uintptr_t)raw + 15) & ~(uintptr_t)15);
 
     // the code that starts the core becomes its idle task, on the stack
     // the core started on

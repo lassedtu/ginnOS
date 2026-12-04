@@ -69,8 +69,8 @@ void smp_init(void)
         cpu->self = cpu;
         cpu->index = cpu_count;
         cpu->apic_id = apic_id;
-        // pages from the PMM, as the static idle stack of the boot core: the
-        // kernel stack slots are for processes (PROCESS_MAX of them)
+        // pages from the PMM: the kernel stack slots are for processes
+        // (PROCESS_MAX of them)
         cpu->idle_stack = (uintptr_t)pmm_alloc_contiguous(KERNEL_STACK_SIZE / PAGE_SIZE);
         if (cpu->idle_stack == 0)
         {
