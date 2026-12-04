@@ -337,6 +337,14 @@ int rat_info_from_conf(const conf_t *conf, const char *section, const char *wher
         rat_info_free(info);
         return -1;
     }
+    // a record from before the field has no reason: the person asked for it
+    const char *reason = conf_get(conf, section, "reason", "user");
+    if (strcmp(reason, "user") != 0 && strcmp(reason, "depend") != 0)
+    {
+        rat_info_free(info);
+        return rat_fail(err, "%s: the field \"reason\" is not user or depend", where);
+    }
+    info->as_depend = strcmp(reason, "depend") == 0;
     return 0;
 }
 

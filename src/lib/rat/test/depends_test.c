@@ -2,8 +2,8 @@
  * @file depends_test.c
  * @brief the rat tests: packages that need other packages. the depends
  *        field, with good and bad texts; the order of the installs, with
- *        chains, a circle, a missing depend and one that is too old; and
- *        the checks of an install.
+ *        chains, a circle, a missing depend and one that is too old; the
+ *        checks of an install; and the reason of an install.
  */
 
 #include "hosttest.h"
@@ -245,8 +245,74 @@ static void test_resolve(void)
     CHECK(install_one("lib", RAT_DOWNGRADE | RAT_NODEPS, &err) == 0);
 }
 
+/** true if the package is installed with the mark */
+static bool marked(const char *name, bool as_depend)
+{
+    rat_t *rat = open_root();
+    rat_info_t info;
+    rat_error_t err;
+    bool result = rat && rat_info(rat, name, &info, &err) == 0 && info.as_depend == as_depend;
+    if (result)
+    {
+        rat_info_free(&info);
+    }
+    rat_close(rat);
+    return result;
+}
+
+static void test_reason(void)
+{
+    static const repo_package_t first[] = {
+        {"app", "1.0", "lib"},
+        {"lib", "1.0", NULL},
+    };
+    new_repo_root();
+    make_repo(1, first, 2);
+    update_root();
+    rat_error_t err;
+    CHECK(install_one("lib", RAT_DEPEND, &err) == 0);
+    CHECK(install_one("app", 0, &err) == 0);
+    CHECK(marked("lib", true));
+    CHECK(marked("app", false));
+
+    // an upgrade with RAT_DEPEND keeps the mark; without it, the person asked
+    static const repo_package_t second[] = {
+        {"app", "2.0", "lib"},
+        {"lib", "2.0", NULL},
+    };
+    make_repo(2, second, 2);
+    update_root();
+    CHECK(install_one("lib", RAT_DEPEND, &err) == 0);
+    CHECK(marked("lib", true));
+    CHECK(install_one("app", RAT_DEPEND, &err) == 0);
+    CHECK(marked("app", false));
+
+    rat_t *rat = open_root();
+    CHECK(rat && rat_set_reason(rat, "lib", false, &err) == 0);
+    CHECK(rat && rat_set_reason(rat, "gone", false, &err) != 0);
+    rat_close(rat);
+    CHECK(marked("lib", false));
+
+    // a package cannot bring its own reason
+    char info[512];
+    ratinfo_text(info, sizeof(info), "x", "1", 1);
+    strcat(info, "reason = depend\n");
+    gzFile gz = tb_open(at("reason.rat"));
+    tb_member(gz, ".RATINFO", '0', 0644, info, strlen(info), NULL);
+    tb_close(gz);
+    rat_package_t package;
+    CHECK(rat_package_read(at("reason.rat"), NULL, &package, &err) != 0 &&
+          contains(err.message, "reason"));
+
+    rat_info_t parsed;
+    ratinfo_text(info, sizeof(info), "x", "1", 1);
+    strcat(info, "reason = maybe\n");
+    CHECK(rat_parse_info(info, &parsed, &err) != 0 && contains(err.message, "reason"));
+}
+
 void test_depends(void)
 {
     test_depends_field();
     test_resolve();
+    test_reason();
 }

@@ -89,6 +89,7 @@ typedef struct
     char *installed;         // an installed package: the UTC time of the install
     rat_depend_t *depends;   // the packages it needs, in the order of the field
     int depend_count;
+    bool as_depend;          // an installed package: only other packages need it
 } rat_info_t;
 
 /** a package file that was read and checked */
@@ -170,6 +171,14 @@ typedef void (*rat_progress_t)(void *context, const char *file, uint64_t done, u
 #define RAT_NODEPS 0x4
 
 /**
+ * rat_install_file: the package is installed because another package
+ * needs it. a new install is marked so; an installed package keeps its
+ * mark. without it, the package is marked as one that the person asked
+ * for.
+ */
+#define RAT_DEPEND 0x8
+
+/**
  * open a root folder.
  * @param root the root folder; "/" on a running system.
  * @param write true to change packages: takes the lock (one writer at a
@@ -212,7 +221,7 @@ void rat_package_free(rat_package_t *package);
  * installed, upgrade it: the files of the old version that the new one
  * does not have go, in the same change. the same version is refused.
  * @param flags RAT_FORCE, RAT_DOWNGRADE (accept an older version than
- *        the installed one), RAT_NODEPS, or 0.
+ *        the installed one), RAT_NODEPS, RAT_DEPEND, or 0.
  * @param note gets a line for each thing the person must know (may be NULL).
  * @return 0, or -1 with nothing changed.
  */
@@ -248,6 +257,13 @@ int rat_info(rat_t *rat, const char *name, rat_info_t *info_out, rat_error_t *er
  */
 int rat_files(rat_t *rat, const char *name, rat_entry_t **entries_out, int *count_out,
               rat_error_t *err);
+
+/**
+ * change the mark of an installed package: installed because the person
+ * asked for it, or only because other packages need it.
+ * @return 0, or -1 (also when it is not installed).
+ */
+int rat_set_reason(rat_t *rat, const char *name, bool as_depend, rat_error_t *err);
 
 /**
  * which package owns a path.
@@ -361,7 +377,7 @@ int rat_index_load(rat_t *rat, rat_index_t *index, rat_error_t *err);
  * rat_install_file does. the file leaves the cache after the install.
  * a package that has the version of the index is refused before the
  * download.
- * @param flags RAT_FORCE, RAT_DOWNGRADE, RAT_NODEPS, or 0.
+ * @param flags RAT_FORCE, RAT_DOWNGRADE, RAT_NODEPS, RAT_DEPEND, or 0.
  * @param note gets the notes of the install (may be NULL).
  * @param progress gets the progress of the download (may be NULL).
  * @param context goes to note and to progress.
