@@ -190,6 +190,9 @@ console. Everything below is implemented and working today.
 - `flock` file locks
 - A write-through, LRU sector cache (512 KiB) under the root filesystem;
   `fsync`, `sync` and `reboot` flush the write cache of the drive
+- The ext2 clean flag, as Linux: a mount marks the volume in use,
+  `reboot` and `poweroff` mark it clean, and the boot after a power cut
+  says so; damaged data sets the error state
 - devfs at `/dev`, over the device registry: the disks, `tty0`, `console`,
   `fb0`, `display`, `kbd`, `input`, `dsp`, `mixer`, `kmsg`, `null`,
   `random`, `urandom`, `ptmx` and `pts/`
