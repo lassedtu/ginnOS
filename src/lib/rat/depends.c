@@ -286,6 +286,38 @@ int rat_check_dependents(rat_t *rat, const rat_info_t *info, rat_error_t *err)
     return result;
 }
 
+int rat_check_needed(rat_t *rat, const char *name, rat_error_t *err)
+{
+    rat_info_t *infos;
+    int count;
+    if (rat_list(rat, &infos, &count, err) != 0)
+    {
+        return -1;
+    }
+    char names[RAT_ERROR_MAX / 2] = "";
+    size_t used = 0;
+    int found = 0;
+    for (int i = 0; i < count; i++)
+    {
+        for (int j = 0; j < infos[i].depend_count; j++)
+        {
+            if (strcmp(infos[i].depends[j].name, name) == 0 && used < sizeof(names))
+            {
+                used += (size_t)snprintf(names + used, sizeof(names) - used, "%s%s",
+                                         found ? ", " : "", infos[i].name);
+                found++;
+            }
+        }
+    }
+    rat_infos_free(infos, count);
+    if (found == 0)
+    {
+        return 0;
+    }
+    return rat_fail(err, "%s %s it (--force removes it anyway)", names,
+                    found == 1 ? "needs" : "need");
+}
+
 void rat_steps_free(rat_step_t *steps)
 {
     free(steps);

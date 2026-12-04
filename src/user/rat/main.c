@@ -26,7 +26,7 @@ static const command_t commands[] = {
     {"search", cmd_search, "[WORD]", "find packages in the index"},
     {"install", cmd_install, "[--force] NAME|FILE.rat...", "install or upgrade packages"},
     {"upgrade", cmd_upgrade, "[-y] [NAME...]", "upgrade installed packages"},
-    {"remove", cmd_remove, "NAME...", "remove installed packages"},
+    {"remove", cmd_remove, "[--force] NAME...", "remove installed packages"},
     {"list", cmd_list, "", "list the installed packages"},
     {"info", cmd_info, "NAME | FILE.rat", "show the details of a package"},
     {"files", cmd_files, "NAME", "list the files of an installed package"},
@@ -49,6 +49,7 @@ static void usage(FILE *out)
     fprintf(out, "\nOptions:\n"
                  "  --root DIR   work on the root file system at DIR, not on /\n"
                  "  --force      install, upgrade: replace files that no package owns\n"
+                 "               remove: remove a package that other packages need\n"
                  "  --downgrade  install: replace a package with an older version\n"
                  "  -y, --yes    upgrade: do not ask before the change\n"
                  "  --help       show this text\n");
@@ -112,7 +113,8 @@ int main(int argc, char **argv)
         {
             options_done = true;
         }
-        else if ((command->run == cmd_install || command->run == cmd_upgrade) &&
+        else if ((command->run == cmd_install || command->run == cmd_upgrade ||
+                  command->run == cmd_remove) &&
                  (strcmp(a, "--force") == 0 || strcmp(a, "-f") == 0))
         {
             options.force = true;

@@ -94,7 +94,8 @@ static bool has_ratnew(const rat_t *rat, const rat_entry_t *entry)
     return there;
 }
 
-int rat_remove(rat_t *rat, const char *name, rat_note_t note, void *context, rat_error_t *err)
+int rat_remove(rat_t *rat, const char *name, unsigned flags, rat_note_t note, void *context,
+               rat_error_t *err)
 {
     if (!rat->writable)
     {
@@ -103,6 +104,11 @@ int rat_remove(rat_t *rat, const char *name, rat_note_t note, void *context, rat
     rat_info_t info;
     if (rat_info(rat, name, &info, err) != 0)
     {
+        return -1;
+    }
+    if (!(flags & RAT_NODEPS) && rat_check_needed(rat, name, err) != 0)
+    {
+        rat_info_free(&info);
         return -1;
     }
     rat_entry_t *entries = NULL;

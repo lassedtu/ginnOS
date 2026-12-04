@@ -164,9 +164,10 @@ typedef void (*rat_progress_t)(void *context, const char *file, uint64_t done, u
 #define RAT_DOWNGRADE 0x2
 
 /**
- * rat_install_file: do not check the depends. without it, a package
- * whose depends are not installed is refused, and so is a version that
- * an installed package cannot use.
+ * rat_install_file, rat_remove: do not check the depends. without it, a
+ * package whose depends are not installed is refused, and so are a
+ * version that an installed package cannot use and the remove of a
+ * package that an installed package needs.
  */
 #define RAT_NODEPS 0x4
 
@@ -230,11 +231,13 @@ int rat_install_file(rat_t *rat, const char *path, unsigned flags, rat_note_t no
 
 /**
  * remove an installed package: its files, its links, and its folders that
- * are then empty and that the base or another package does not use.
+ * are then empty and that the base or another package does not use. a
+ * package that an installed package needs is refused.
+ * @param flags RAT_NODEPS (remove it also when other packages need it), or 0.
  * @param note gets a line for each file that was changed after the install.
  * @return 0, or -1 with nothing changed.
  */
-int rat_remove(rat_t *rat, const char *name, rat_note_t note, void *context,
+int rat_remove(rat_t *rat, const char *name, unsigned flags, rat_note_t note, void *context,
                rat_error_t *err);
 
 /**

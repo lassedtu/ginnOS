@@ -306,6 +306,12 @@ int rat_check_depends(rat_t *rat, const rat_info_t *info, rat_error_t *err);
 int rat_check_dependents(rat_t *rat, const rat_info_t *info, rat_error_t *err);
 
 /**
+ * check that no installed package needs a package.
+ * @return 0, or -1 with the packages that need it in err.
+ */
+int rat_check_needed(rat_t *rat, const char *name, rat_error_t *err);
+
+/**
  * download a URL into a file. only https and file URLs are used, and a
  * redirect must go to https. on a failure the file is removed.
  * @param max_size the largest file that is accepted.

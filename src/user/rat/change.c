@@ -176,6 +176,62 @@ int cmd_install(const options_t *options, int argc, char **argv)
     return status;
 }
 
+/**
+ * remove the packages, each in its own change. a package that another
+ * package of the list needs is tried again after the others, while that
+ * makes progress, so the order of the names does not matter.
+ * @return the number of packages that were not removed.
+ */
+static int remove_all(rat_t *rat, unsigned flags, int count, char **names)
+{
+    bool tried_out[count > 0 ? count : 1]; // removed, or not installed
+    rat_error_t errors[count > 0 ? count : 1];
+    int left = 0;
+    for (int i = 0; i < count; i++)
+    {
+        rat_info_t info;
+        tried_out[i] = rat_info(rat, names[i], &info, &errors[i]) != 0;
+        if (tried_out[i])
+        {
+            out_error("%s", errors[i].message);
+            continue;
+        }
+        rat_info_free(&info);
+        left++;
+    }
+    int failed = count - left;
+
+    bool progress = true;
+    while (left > 0 && progress)
+    {
+        progress = false;
+        for (int i = 0; i < count; i++)
+        {
+            rat_info_t info;
+            if (tried_out[i] || rat_info(rat, names[i], &info, &errors[i]) != 0)
+            {
+                continue;
+            }
+            if (rat_remove(rat, names[i], flags, out_note, NULL, &errors[i]) == 0)
+            {
+                printf("Removed %s %s-%ld.\n", info.name, info.version, info.release);
+                tried_out[i] = true;
+                left--;
+                progress = true;
+            }
+            rat_info_free(&info);
+        }
+    }
+    for (int i = 0; i < count; i++)
+    {
+        if (!tried_out[i])
+        {
+            out_error("cannot remove %s: %s", names[i], errors[i].message);
+        }
+    }
+    return left + failed;
+}
+
 int cmd_remove(const options_t *options, int argc, char **argv)
 {
     if (argc < 1)
@@ -193,29 +249,9 @@ int cmd_remove(const options_t *options, int argc, char **argv)
         return EXIT_FAILED;
     }
     warn_if_in_ram(rat);
-
-    int status = EXIT_OK;
-    for (int i = 0; i < argc; i++)
-    {
-        rat_info_t info;
-        rat_error_t err;
-        if (rat_info(rat, argv[i], &info, &err) != 0)
-        {
-            out_error("%s", err.message);
-            status = EXIT_FAILED;
-            continue;
-        }
-        if (rat_remove(rat, argv[i], out_note, NULL, &err) != 0)
-        {
-            out_error("cannot remove %s: %s", argv[i], err.message);
-            status = EXIT_FAILED;
-        }
-        else
-        {
-            printf("Removed %s %s-%ld.\n", info.name, info.version, info.release);
-        }
-        rat_info_free(&info);
-    }
+    int status = remove_all(rat, options->force ? RAT_NODEPS : 0, argc, argv) == 0
+                     ? EXIT_OK
+                     : EXIT_FAILED;
     rat_close(rat);
     return status;
 }

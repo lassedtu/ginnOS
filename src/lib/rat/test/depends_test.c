@@ -3,7 +3,8 @@
  * @brief the rat tests: packages that need other packages. the depends
  *        field, with good and bad texts; the order of the installs, with
  *        chains, a circle, a missing depend and one that is too old; the
- *        checks of an install; and the reason of an install.
+ *        checks of an install; the reason of an install; and the remove
+ *        of a package that another package needs.
  */
 
 #include "hosttest.h"
@@ -310,9 +311,36 @@ static void test_reason(void)
     CHECK(rat_parse_info(info, &parsed, &err) != 0 && contains(err.message, "reason"));
 }
 
+static void test_remove_needed(void)
+{
+    static const repo_package_t packages[] = {
+        {"app", "1.0", "lib"},
+        {"tool", "1.0", "lib (>= 1.0)"},
+        {"lib", "1.0", NULL},
+    };
+    new_repo_root();
+    make_repo(1, packages, 3);
+    update_root();
+    rat_error_t err;
+    CHECK(install_one("lib", RAT_DEPEND, &err) == 0);
+    CHECK(install_one("app", 0, &err) == 0);
+    CHECK(install_one("tool", 0, &err) == 0);
+
+    rat_t *rat = open_root();
+    CHECK(rat_remove(rat, "lib", 0, NULL, NULL, &err) != 0 &&
+          contains(err.message, "app, tool need it"));
+    CHECK(rat_remove(rat, "app", 0, NULL, NULL, &err) == 0);
+    CHECK(rat_remove(rat, "lib", 0, NULL, NULL, &err) != 0 &&
+          contains(err.message, "tool needs it"));
+    CHECK(rat_remove(rat, "lib", RAT_NODEPS, NULL, NULL, &err) == 0);
+    rat_close(rat);
+    CHECK(!exists(at("root/bin/lib")));
+}
+
 void test_depends(void)
 {
     test_depends_field();
     test_resolve();
     test_reason();
+    test_remove_needed();
 }

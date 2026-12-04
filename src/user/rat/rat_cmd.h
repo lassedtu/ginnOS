@@ -21,7 +21,7 @@
 typedef struct
 {
     const char *root; // "/" unless --root
-    bool force;       // install and upgrade --force
+    bool force;       // install, upgrade and remove --force
     bool downgrade;   // install --downgrade
     bool yes;         // upgrade -y: no question
 } options_t;
