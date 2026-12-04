@@ -26,6 +26,7 @@
 #include "kernel/scheduler/scheduler.h"
 #include "kernel/klog/klog.h"
 #include "kernel/memory/mmio.h"
+#include "kernel/sync/spinlock.h"
 
 // local APIC registers
 #define LAPIC_ID          0x020
@@ -95,6 +96,10 @@ typedef struct
 
 static ioapic_t ioapics[ACPI_MAX_IOAPICS];
 static uint32_t ioapic_count;
+
+// IOREGSEL and IOWIN are a pair: a change of an entry by another core
+// between the two accesses selects the wrong register
+static spinlock_t ioapic_lock;
 
 // the I/O APIC entry of each ISA IRQ (filled by apic_init)
 static struct
@@ -433,9 +438,11 @@ void apic_set_irq_masked(uint32_t irq, bool masked)
 
     ioapic_t *ioapic = isa_routes[irq].ioapic;
     uint32_t reg = IOAPIC_REDTBL + isa_routes[irq].index * 2;
+    uint32_t flags = spin_lock_irqsave(&ioapic_lock);
     uint32_t low = ioapic_read(ioapic, reg);
     low = masked ? (low | REDIR_MASKED) : (low & ~REDIR_MASKED);
     ioapic_write(ioapic, reg, low);
+    spin_unlock_irqrestore(&ioapic_lock, flags);
 }
 
 uint8_t apic_id(void)
@@ -452,7 +459,9 @@ void apic_set_irq_level(uint32_t irq)
 
     ioapic_t *ioapic = isa_routes[irq].ioapic;
     uint32_t reg = IOAPIC_REDTBL + isa_routes[irq].index * 2;
+    uint32_t flags = spin_lock_irqsave(&ioapic_lock);
     ioapic_write(ioapic, reg, ioapic_read(ioapic, reg) | REDIR_LEVEL);
+    spin_unlock_irqrestore(&ioapic_lock, flags);
 }
 
 bool apic_init_ap(void)
