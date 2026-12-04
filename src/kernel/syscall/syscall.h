@@ -115,9 +115,11 @@
 #define SYS_GETSOCKOPT 106
 #define SYS_SHUTDOWN 107     // stop reading or writing on a socket
 #define SYS_GETRANDOM 108    // random bytes
+#define SYS_FDATASYNC 109    // write a file's data to disk
+#define SYS_SYNC 110         // write all data to disk
 
 // total number of syscalls defined
-#define SYSCALL_COUNT 109
+#define SYSCALL_COUNT 111
 
 /**
  * initialize the system call interface.

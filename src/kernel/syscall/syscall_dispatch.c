@@ -121,6 +121,8 @@ static syscall_fn_t syscall_table[SYSCALL_COUNT] = {
     [SYS_GETSOCKOPT] = sys_getsockopt,
     [SYS_SHUTDOWN] = sys_shutdown,
     [SYS_GETRANDOM] = sys_getrandom,
+    [SYS_FDATASYNC] = sys_fdatasync,
+    [SYS_SYNC] = sys_sync,
 };
 
 /**

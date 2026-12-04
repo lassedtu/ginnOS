@@ -53,6 +53,7 @@ typedef struct
     int32_t (*read_entry)(file_t *file, fs_dirent_t *entry);
     int32_t (*truncate)(file_t *file, uint64_t length);
     int32_t (*stat)(file_t *file, struct kstat *st);
+    int32_t (*fsync)(file_t *file); // put the data on the media
     uint32_t (*poll)(file_t *file); // POLL* events that would not block now
     void (*release)(file_t *file); // the last reference is gone
 } file_ops_t;
@@ -163,6 +164,13 @@ int32_t file_read_entry(file_t *file, fs_dirent_t *entry);
  */
 int32_t file_unread_entry(file_t *file, const fs_dirent_t *entry);
 int32_t file_truncate(file_t *file, uint64_t length);
+
+/**
+ * put the data of a file on the media (fsync(2), fdatasync(2)).
+ * @return 0, -EINVAL for a file that has no media (a pipe, a socket), or
+ *         -EIO.
+ */
+int32_t file_fsync(file_t *file);
 int32_t file_stat(file_t *file, struct kstat *st);
 
 /**

@@ -440,14 +440,35 @@ syscall_ret_t sys_pwrite(struct registers *regs)
 }
 
 /**
- * SYS_fsync: write an open file's data to disk.
- * args: EBX = fd.
- * ext2 writes through to the disk at once (there is no cache), so this
- * only checks the descriptor. returns 0 or -EBADF.
+ * SYS_fsync: put the data of an open file on the media, through the write
+ * cache of the drive.
+ * args: fd.
+ * returns 0, -EBADF, -EINVAL (a pipe or a socket) or -EIO.
  */
 syscall_ret_t sys_fsync(struct registers *regs)
 {
-    return fd_get((int)syscall_arg(regs, 0)) ? 0 : -EBADF;
+    fd_entry_t *entry = fd_get((int)syscall_arg(regs, 0));
+    return entry ? file_fsync(entry->file) : -EBADF;
+}
+
+/**
+ * SYS_fdatasync: as SYS_fsync. ext2 writes the inode with the data, so
+ * there is no less to do.
+ */
+syscall_ret_t sys_fdatasync(struct registers *regs)
+{
+    return sys_fsync(regs);
+}
+
+/**
+ * SYS_sync: put the data of every mounted filesystem on the media.
+ * returns 0; as on Linux, a failure is not reported.
+ */
+syscall_ret_t sys_sync(struct registers *regs)
+{
+    (void)regs;
+    vfs_sync_all();
+    return 0;
 }
 
 // most descriptors one poll call may watch

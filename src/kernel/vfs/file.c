@@ -160,6 +160,11 @@ uint32_t file_poll(file_t *file)
     return events;
 }
 
+int32_t file_fsync(file_t *file)
+{
+    return file->ops->fsync ? file->ops->fsync(file) : -EINVAL;
+}
+
 int32_t file_stat(file_t *file, struct kstat *st)
 {
     return file->ops->stat ? file->ops->stat(file, st) : -EINVAL;
@@ -256,6 +261,11 @@ static int32_t vfs_kind_truncate(file_t *file, uint64_t length)
     return kerr_to_errno(vfs_truncate(&file->vfs, length));
 }
 
+static int32_t vfs_kind_fsync(file_t *file)
+{
+    return kerr_to_errno(vfs_fsync(&file->vfs));
+}
+
 static int32_t vfs_kind_stat(file_t *file, struct kstat *st)
 {
     fs_stat_t fs_stat;
@@ -286,6 +296,7 @@ static const file_ops_t vfs_file_ops = {
     .read_entry = vfs_kind_read_entry,
     .truncate = vfs_kind_truncate,
     .stat = vfs_kind_stat,
+    .fsync = vfs_kind_fsync,
     .release = vfs_kind_release,
 };
 
