@@ -59,6 +59,63 @@ static bool read_status(const char *root, uint32_t pid, proc_t *p)
     return true;
 }
 
+/**
+ * the ticks of a "cpu" line: user nice system idle, then the columns of
+ * Linux that count as idle (iowait) or as busy (irq to steal)
+ */
+static core_t parse_core(const char *values)
+{
+    core_t core = {0, 0, 0};
+    char *end;
+    for (int column = 0; column < 8; column++)
+    {
+        unsigned long long ticks = strtoull(values, &end, 10);
+        if (end == values)
+            break;
+        values = end;
+        if (column != 3 && column != 4) // idle, iowait
+            core.busy += ticks;
+        core.total += ticks;
+    }
+    return core;
+}
+
+/** read /proc/stat: the line of all cores and one line for each core */
+static void read_stat(sample_t *s, const char *root)
+{
+    char path[256];
+    snprintf(path, sizeof(path), "%s/stat", root);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    char line[256];
+    while (fgets(line, sizeof(line), f))
+    {
+        if (strncmp(line, "cpu", 3) != 0)
+            continue;
+        if (line[3] == ' ')
+        {
+            s->all = parse_core(line + 3);
+        }
+        else if (s->core_count < CORES_MAX)
+        {
+            char *values;
+            strtoul(line + 3, &values, 10); // the number of the core
+            s->cores[s->core_count++] = parse_core(values);
+        }
+    }
+    fclose(f);
+}
+
+/** the use of a core since the sample before, in percent */
+static double core_use(const core_t *now, const core_t *before)
+{
+    if (now->total <= before->total || now->busy < before->busy)
+        return 0;
+    double use = (double)(now->busy - before->busy) / (double)(now->total - before->total);
+    return use > 1 ? 100 : use * 100;
+}
+
 static void read_machine(sample_t *s, const char *root)
 {
     char path[256];
@@ -66,16 +123,13 @@ static void read_machine(sample_t *s, const char *root)
     FILE *f = fopen(path, "r");
     if (f)
     {
-        // "12.34 10.50": the time since boot, and the idle part of it
+        // "12.34 10.50": the time since boot, and the idle time of the cores
         char line[64];
         if (fgets(line, sizeof(line), f))
-        {
-            char *end;
-            s->uptime = strtod(line, &end);
-            s->idle = strtod(end, NULL);
-        }
+            s->uptime = strtod(line, NULL);
         fclose(f);
     }
+    read_stat(s, root);
     snprintf(path, sizeof(path), "%s/meminfo", root);
     f = fopen(path, "r");
     if (f)
@@ -139,8 +193,10 @@ bool sample_read(sample_t *s, const char *root, const sample_t *before)
     double span = before ? s->uptime - before->uptime : 0;
     if (span > 0)
     {
-        double busy = 1.0 - (s->idle - before->idle) / span;
-        s->cpu = busy < 0 ? 0 : busy > 1 ? 100 : busy * 100;
+        s->all.use = core_use(&s->all, &before->all);
+        s->cpu = s->all.use;
+        for (int i = 0; i < s->core_count && i < before->core_count; i++)
+            s->cores[i].use = core_use(&s->cores[i], &before->cores[i]);
         for (int i = 0; i < s->count; i++)
         {
             const proc_t *old = sample_find(before, s->procs[i].pid);

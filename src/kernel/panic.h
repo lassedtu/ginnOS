@@ -3,6 +3,13 @@
 #include "common/stdint.h"
 
 /**
+ * check whether a core has started a panic. the other cores then get an
+ * NMI (ARCH_IPI_STOP), and their NMI handler halts.
+ * @return true from the start of the first panic.
+ */
+bool panic_in_progress(void);
+
+/**
  * trigger a kernel panic, display error message and halt the system.
  * prints a backtrace of the caller.
  * @param message description of the panic condition.

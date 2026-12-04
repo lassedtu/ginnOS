@@ -55,6 +55,7 @@ typedef struct
     pci_irq_mode_t mode;
     uint32_t number; // the vector (MSI, MSI-X) or the IRQ line (INTx)
     uint32_t count;  // interrupts handled
+    uint32_t cpu;    // the index of the core that handles them
 } pci_irq_info_t;
 
 /**
@@ -62,6 +63,16 @@ typedef struct
  * @return false if index is out of range.
  */
 bool pci_irq_info(uint32_t index, pci_irq_info_t *info);
+
+/**
+ * send the messages of an attached handler to a core. an INTx handler
+ * does not move here: its line moves with irq_set_cpu().
+ * @param index the index of the handler, as for pci_irq_info().
+ * @param cpu the index of the core (cpu_t.index).
+ * @return false if index is out of range or the handler does not use MSI
+ *         or MSI-X.
+ */
+bool pci_irq_set_cpu(uint32_t index, uint32_t cpu);
 
 /**
  * a short name for a mode ("MSI-X", "MSI", "INTx", "none").

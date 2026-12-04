@@ -8,6 +8,7 @@
 #include "kernel/cpu/cpu.h"
 #include "kernel/memory/heap.h"
 #include "kernel/memory/user_space.h"
+#include "kernel/panic.h"
 
 /*
  * each core has a run queue in its cpu_t and an idle task. a process that
@@ -27,21 +28,23 @@
  * core can take a process from the queue while its registers are still
  * being saved. each caller restores its own interrupt state after the
  * release, because the context switch does not carry EFLAGS.
+ *
+ * load balancing (a small form of Linux's balance between run queues): a
+ * core whose queue is empty when it schedules takes a process from the
+ * core with the most load. a busy core checks the balance each
+ * BALANCE_INTERVAL ticks, and takes a process if another core has at
+ * least two more. while sched_lock is held, no process in a queue is on
+ * a core (the switch away from it ends before the lock is released), so
+ * a process can move between queues at any time under the lock.
  */
 
 spinlock_t sched_lock;
 
+// the ticks between two checks of the balance on a busy core (100 ms)
+#define BALANCE_INTERVAL 10
+
 // flag: scheduler is active (set after first process is scheduled).
 static int scheduler_active;
-
-// the idle task of the boot core. the idle task of a core runs when the
-// queue of the core is empty; it is never in a queue, so it stays on its
-// core. the other cores take theirs from the heap
-static process_t boot_idle;
-
-// the stack of the idle task of the boot core; the other cores use the
-// stack they start on
-static uint8_t idle_stack[KERNEL_STACK_SIZE] __attribute__((aligned(16)));
 
 /**
  * the idle loop of a core: halt until an interrupt, and run a process when
@@ -223,6 +226,66 @@ static cpu_t *select_core(const process_t *proc)
 }
 
 /**
+ * the core other than self with the most load that has a process in its
+ * queue, or NULL if there is none.
+ */
+static cpu_t *busiest_core(const cpu_t *self)
+{
+    cpu_t *busiest = NULL;
+    for (uint32_t i = 0; i < cpu_count; i++)
+    {
+        cpu_t *cpu = &cpus[i];
+        if (cpu == self || !cpu->idle || cpu->run_count == 0)
+        {
+            continue;
+        }
+        if (!busiest || core_load(cpu) > core_load(busiest))
+        {
+            busiest = cpu;
+        }
+    }
+    return busiest;
+}
+
+process_t *scheduler_pull_locked(cpu_t *cpu, uint32_t min_load)
+{
+    KASSERT(spin_is_held(&sched_lock), "scheduler_pull_locked without sched_lock");
+
+    cpu_t *busiest = busiest_core(cpu);
+    if (!busiest || core_load(busiest) < min_load)
+    {
+        return NULL;
+    }
+
+    // the head of the queue waited the longest, so the cache of that core
+    // is the least likely to still hold its data
+    process_t *proc = busiest->run_head;
+    queue_remove(proc);
+    queue_push(cpu, proc);
+    cpu->pulls++;
+    return proc;
+}
+
+/**
+ * allocate the idle task of a core. the idle task runs when the queue of
+ * the core is empty; it is never in a queue, so it stays on its core. it
+ * is never freed. it comes from the heap and not from static memory, so
+ * that the i686 kernel image stays below 640 KiB.
+ * @return the task, or NULL if there is no memory.
+ */
+static process_t *alloc_idle(void)
+{
+    // the heap gives 4-byte alignment, and fpu_state needs 16 (fxsave):
+    // take 15 more bytes and round up
+    void *raw = kmalloc(sizeof(process_t) + 15);
+    if (!raw)
+    {
+        return NULL;
+    }
+    return (process_t *)(((uintptr_t)raw + 15) & ~(uintptr_t)15);
+}
+
+/**
  * set up the idle task of a core. call it with sched_lock held.
  */
 static process_t *make_idle(cpu_t *cpu, process_t *idle, uintptr_t stack)
@@ -244,23 +307,29 @@ void scheduler_init(void)
     spinlock_init(&sched_lock);
     scheduler_active = 0;
 
-    // the idle task of the boot core starts on a fresh stack at idle_entry
+    // the idle task of the boot core starts on a fresh stack at idle_entry;
+    // the other cores use the stack they start on. the stack comes from the
+    // heap, because kstack_alloc() has exactly one slot for each process
+    process_t *idle = alloc_idle();
+    void *raw = kmalloc(KERNEL_STACK_SIZE + 15);
+    if (!idle || !raw)
+    {
+        kernel_panic("scheduler: no memory for the idle task");
+    }
+    uintptr_t stack = ((uintptr_t)raw + 15) & ~(uintptr_t)15;
     uint32_t flags = spin_lock_irqsave(&sched_lock);
-    process_t *idle = make_idle(cpu_current(), &boot_idle, (uintptr_t)idle_stack);
+    make_idle(cpu_current(), idle, stack);
     spin_unlock_irqrestore(&sched_lock, flags);
     arch_setup_initial_stack(idle, idle_entry);
 }
 
 bool scheduler_run_core(void)
 {
-    // the heap gives 4-byte alignment, and fpu_state needs 16 (fxsave):
-    // take 15 more bytes and round up. the task is never freed
-    void *raw = kmalloc(sizeof(process_t) + 15);
-    if (!raw)
+    process_t *idle = alloc_idle();
+    if (!idle)
     {
         return false;
     }
-    process_t *idle = (process_t *)(((uintptr_t)raw + 15) & ~(uintptr_t)15);
 
     // the code that starts the core becomes its idle task, on the stack
     // the core started on
@@ -392,8 +461,13 @@ void schedule_locked(void)
 
     cpu_t *cpu = cpu_current();
     process_t *current = cpu->current;
-    process_t *next = queue_pop(cpu);
     bool keep = current && current != cpu->idle && current->state == PROC_STATE_RUNNING;
+    process_t *next = queue_pop(cpu);
+    if (!next && !keep && scheduler_pull_locked(cpu, 1))
+    {
+        // the core becomes idle: take a process that waits on another core
+        next = queue_pop(cpu);
+    }
 
     if (!next)
     {
@@ -482,6 +556,16 @@ void scheduler_tick(void)
     if (cpu->ticks_remaining > 0)
     {
         cpu->ticks_remaining--;
+    }
+
+    if (++cpu->balance_ticks >= BALANCE_INTERVAL)
+    {
+        // an idle core pulls when it schedules; this is for a busy core
+        cpu->balance_ticks = 0;
+        if (cpu->current != cpu->idle)
+        {
+            scheduler_pull_locked(cpu, core_load(cpu) + 2);
+        }
     }
 
     if (cpu->ticks_remaining == 0)

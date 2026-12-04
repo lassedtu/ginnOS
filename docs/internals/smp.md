@@ -1,10 +1,9 @@
 # Several cores
 
-ginnOS is getting support for computers with several cores (SMP). The
-work follows the Linux design on x86, in a smaller form, and comes in
-steps (M0 to M5). This page describes what is built. Today ginnOS starts
-all the cores and runs processes on each of them. Interrupts from devices
-still go to the boot core.
+ginnOS runs on computers with several cores (SMP). It starts all the
+cores, runs processes on each of them, moves work from busy cores to idle
+ones, and spreads device interrupts over the cores. The design follows
+Linux on x86, in a smaller form. It was built in steps (M0 to M5).
 
 | Step | What it adds | State |
 | --- | --- | --- |
@@ -13,7 +12,7 @@ still go to the boot core.
 | M2 | the other cores start | built |
 | M3 | page table changes reach every core (TLB shootdown) | built |
 | M4 | a run queue on each core, and the scheduler on all cores | built |
-| M5 | load balancing, interrupts on all cores | to do |
+| M5 | load balancing, interrupts on all cores, the time of each core, a panic stops all cores | built |
 
 ## Per-CPU data
 
@@ -239,6 +238,7 @@ clear it in between.
 | the xHCI event lock | the event ring of a controller | |
 | the console lock | the console, and a change of screen mode | `console_lock` |
 | the TLB flush lock | the one TLB shootdown that is out | the old i386 `tlbstate_lock` |
+| the I/O APIC lock | the select and window registers of the I/O APICs | `ioapic_lock` |
 
 Reference counts (open user spaces, fd tables, file system contexts,
 signal handlers, the threads of a group) are atomics
@@ -325,10 +325,10 @@ Each core has a run queue in its `cpu_t` (`run_head`, `run_tail`,
 turn. One lock, `sched_lock`, guards all the queues. Linux has a lock in
 each run queue; ginnOS can split the lock later if it is contended.
 
-The idle task of the boot core has a static stack. On the other cores,
-the code that starts the core becomes its idle task, on the stack the
-core started on (`scheduler_run_core()`). The idle task is never in a
-queue, so it stays on its core.
+The idle task of the boot core and its stack come from the heap. On the
+other cores, the code that starts the core becomes its idle task, on the
+stack the core started on (`scheduler_run_core()`). The idle task is
+never in a queue, so it stays on its core.
 
 ### Where a process runs
 
@@ -341,8 +341,28 @@ queue, so it stays on its core.
    process goes to the core with the fewest processes (running and
    queued).
 
-A process stays on the core it was given until it sleeps. Moving work
-from a busy core to an idle one is M5.
+Later, load balancing can move a process that waits in a queue to
+another core.
+
+### Load balancing
+
+`scheduler_pull_locked()` moves one process from the queue of the
+busiest other core to the queue of the calling core. The load of a core
+is the processes in its queue, plus one if it runs a process. The pull
+takes the head of the queue: that process waited the longest, so the
+cache of its core is the least likely to still hold its data. Two cases
+call it, a small form of Linux's balance between run queues:
+
+| When | Pulls if |
+| --- | --- |
+| a core has nothing to run (its process sleeps or exits, or the idle task's slice ends) | another core has a process in its queue |
+| a busy core, each 10 ticks (100 ms) | another core has at least two more processes than this core |
+
+The second rule stops two cores with nearly the same load from moving
+a process to and fro. With `sched_lock` held, no process in a queue is
+on a core, because a switch away from a process ends before the lock is
+released. So a process can move between queues at any time under the
+lock.
 
 ### Waking an idle core
 
@@ -388,10 +408,65 @@ runs on another core, the sender sends that core a reschedule IPI
 delivers the signal, so the thread does not run to the end of its time
 slice first.
 
-## Still for later steps
+## Interrupts on all cores
 
-A process stays on its core until it sleeps, so a core with a long queue
-does not give work to an idle core yet. Interrupts from devices stay on
-the boot core. M5 adds load balancing between the run queues and spreads
-the interrupts over the cores. A panic does not stop the other cores
-yet.
+At boot, the drivers set up their interrupts before the other cores
+start, so all of them go to the boot core. After `smp_init()`,
+`irq_spread()`
+([`src/kernel/irq/irq.c`](https://github.com/lassedtu/ginnOS/tree/main/src/kernel/irq/irq.c))
+gives each one a core, in turn from core 1. Linux also gives each
+interrupt one core. IRQ 0 (the PIT) stays on the boot core, which counts
+the system time.
+
+| Kind | What changes |
+| --- | --- |
+| an ISA IRQ line, or a PCI INTx line | the destination field of its I/O APIC entry |
+| an MSI | the message address (one 32-bit config write) |
+| an MSI-X | the address of table entry 0, with the entry masked during the change |
+
+Each vector has one handler for all cores (there is one IDT), so only
+the destination changes. An interrupt that comes during the change goes
+to the old core or to the new one, and both handle it the same way. The
+last column of `/proc/interrupts` gives the core of each device.
+
+Device handlers can now run on two cores at the same time. Their state
+already has locks (see [The named locks](#the-named-locks)). The entropy
+pool that each interrupt adds to is one for each core, as in Linux, so
+it needs no lock.
+
+## The time of each core
+
+Each core counts its timer ticks in its `cpu_t` (`times`): user code (of
+a process with nice 0 or less), user code with nice 1 or more, kernel
+code, and the idle task. `/proc/stat` gives them in the format of Linux,
+in ticks of 10 ms:
+
+```
+cpu  1200 0 300 3500 0 0 0 0 0 0
+cpu0 200 0 100 2200 0 0 0 0 0 0
+cpu1 1000 0 200 1300 0 0 0 0 0 0
+```
+
+The first line is the sum of all cores. The idle time in `/proc/uptime`
+is also the sum of all cores, as in Linux, so it can be more than the
+uptime. Huginn reads `/proc/stat` and shows the use of each core on its
+Resources tab.
+
+## A panic
+
+The first core that panics sends each other core an NMI, as Linux does
+when a core does not answer its stop IPI. An NMI comes also when a core
+has interrupts off, for example while it holds a spinlock. The NMI
+handler of the other cores sees the panic and halts the core, so the
+panic message stays on the screen and the state it prints does not
+change. A core that panics while another core's panic is in progress
+only halts.
+
+## Limits
+
+- One lock, `sched_lock`, guards all the run queues. Linux has a lock in
+  each queue.
+- A process cannot be bound to a core (there is no `sched_setaffinity`).
+- The balance does not look at the cache or at the NUMA layout of the
+  cores, and it does not move a process that runs.
+- The system time comes from the timer of the boot core only.

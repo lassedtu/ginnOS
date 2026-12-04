@@ -100,12 +100,13 @@ type `freyja <picture>`.
 Huginn shows what the system does. It reads `/proc` each second.
 
 - **Processes** lists the processes with their CPU, memory, user and
-  PID. Sort sorts them by CPU, Memory, Name or PID. Type in the Filter by
+  PID. The CPU of a process is a part of one core, as in `top`. Sort sorts them by CPU, Memory, Name or PID. Type in the Filter by
   name or PID field to find a process. End process asks, then sends
   `SIGTERM` to the selected process. Right-click a process for Kill
   process, which sends `SIGKILL`.
-- **Resources** shows graphs of the CPU and the memory, one column for
-  each second.
+- **Resources** shows a graph of the CPU use of all cores over the last
+  minute, a bar with the use of each core, the memory in use and the
+  uptime.
 
 ## Settings
 

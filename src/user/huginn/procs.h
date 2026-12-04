@@ -5,8 +5,9 @@
  * @brief Huginn: a sample of the processes and the machine, from /proc.
  *        plain C (host tested with a /proc made of files).
  *
- * the CPU parts are from two samples: the ticks a process used since the
- * one before, for the time between them.
+ * the CPU parts are from two samples: the ticks a process or a core used
+ * since the one before, for the time between them. the use of a process
+ * is a part of one core, as in top.
  */
 
 #include <stdbool.h>
@@ -14,6 +15,7 @@
 
 #define TICKS_PER_SECOND 100 // the kernel's timer (TIMER_HZ)
 #define PROC_NAME_MAX    32
+#define CORES_MAX        64 // the kernel's CPU_MAX
 
 typedef struct
 {
@@ -27,15 +29,25 @@ typedef struct
     double cpu; // percent of the CPU since the sample before (0 in the first)
 } proc_t;
 
+/** the ticks of a core, from a "cpu" line of /proc/stat */
+typedef struct
+{
+    uint64_t busy;  // user, nice and system
+    uint64_t total; // busy and idle
+    double use;     // percent in use since the sample before (0 in the first)
+} core_t;
+
 typedef struct
 {
     proc_t *procs; // by pid
     int count;
     double uptime; // seconds since boot
-    double idle;   // of them, seconds the CPU was idle
     uint32_t mem_total_kb;
     uint32_t mem_free_kb;
-    double cpu; // percent of the CPU in use since the sample before
+    core_t all;    // all cores together
+    core_t cores[CORES_MAX];
+    int core_count;
+    double cpu;    // percent of all cores in use since the sample before (all.use)
 } sample_t;
 
 /**

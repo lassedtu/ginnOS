@@ -5,8 +5,8 @@
  * the boot core starts the cores in the order of the ACPI MADT, one at a
  * time. each core gets its cpu_t and a stack, and the arch code
  * starts it (arch_cpu_start). a core that does not answer is left out,
- * and the cores after it are not started. for now each core waits in its
- * idle loop; the scheduler does not give it processes yet.
+ * and the cores after it are not started. each core then runs processes
+ * from its own run queue (scheduler.c).
  */
 
 #include "kernel/cpu/cpu.h"
@@ -69,8 +69,8 @@ void smp_init(void)
         cpu->self = cpu;
         cpu->index = cpu_count;
         cpu->apic_id = apic_id;
-        // pages from the PMM, as the static idle stack of the boot core: the
-        // kernel stack slots are for processes (PROCESS_MAX of them)
+        // pages from the PMM: the kernel stack slots are for processes
+        // (PROCESS_MAX of them)
         cpu->idle_stack = (uintptr_t)pmm_alloc_contiguous(KERNEL_STACK_SIZE / PAGE_SIZE);
         if (cpu->idle_stack == 0)
         {

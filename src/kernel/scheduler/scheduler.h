@@ -1,5 +1,6 @@
 #pragma once
 
+#include "kernel/cpu/cpu.h"
 #include "kernel/process/process.h"
 #include "kernel/sync/spinlock.h"
 
@@ -63,6 +64,17 @@ void scheduler_ready_locked(process_t *proc);
  * @param proc the process to remove.
  */
 void scheduler_remove_locked(process_t *proc);
+
+/**
+ * move the process at the head of the queue of the busiest other core to
+ * the queue of a core (load balancing). the load of a core is the
+ * processes in its queue, plus one if it runs a process.
+ * @param cpu the core that takes the process.
+ * @param min_load the least load that the busiest core must have.
+ * @return the process that moved, or NULL if no core has a process in
+ *         its queue and at least min_load.
+ */
+process_t *scheduler_pull_locked(cpu_t *cpu, uint32_t min_load);
 
 /**
  * switch to the next ready process. call it with sched_lock held and

@@ -220,6 +220,10 @@ void arch_cpu_send_ipi(const cpu_t *cpu, arch_ipi_t ipi)
     case ARCH_IPI_RESCHEDULE:
         apic_send_ipi((uint8_t)cpu->apic_id, RESCHEDULE_VECTOR);
         break;
+    case ARCH_IPI_STOP:
+        // the NMI handler halts when a panic is in progress
+        apic_send_nmi((uint8_t)cpu->apic_id);
+        break;
     }
 }
 

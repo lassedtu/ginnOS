@@ -63,3 +63,26 @@ void irq_handler_set_enabled(irq_handle_t *handle, bool enabled);
  * print the registered handlers per line (debugging aid).
  */
 void irq_dump(void);
+
+/**
+ * send the interrupts of an IRQ line to a core (arch_irq_set_cpu).
+ * @param irq the IRQ line (0 to 15).
+ * @param cpu the index of the core (cpu_t.index).
+ * @return false if the line cannot move; it stays on its core.
+ */
+bool irq_set_cpu(uint32_t irq, uint32_t cpu);
+
+/**
+ * the core that handles an IRQ line.
+ * @param irq the IRQ line (0 to 15).
+ * @return the index of the core; 0 (the boot core) until the line moves.
+ */
+uint32_t irq_line_cpu(uint32_t irq);
+
+/**
+ * spread the device interrupts over the cores that run the scheduler: each
+ * IRQ line that has a handler, and each PCI device that uses MSI or MSI-X,
+ * goes to the next core in turn, as Linux gives each interrupt one core.
+ * IRQ 0 (the PIT) stays on the boot core. call it once, after smp_init().
+ */
+void irq_spread(void);

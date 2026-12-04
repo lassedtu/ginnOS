@@ -363,7 +363,8 @@ bool process_info(uint32_t pid, process_info_t *info);
 void process_set_name(process_t *proc, const char *path);
 
 /**
- * the timer ticks the CPU spent in the idle loop since boot.
+ * the timer ticks that the cores spent in their idle loops since boot,
+ * added over all cores.
  */
 uint64_t process_idle_ticks(void);
 

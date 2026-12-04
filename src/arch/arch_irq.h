@@ -88,3 +88,22 @@ bool arch_msi_alloc(device_irq_handler_t handler, void *context, uint64_t *addre
  * @param irq the IRQ line (0 to 15).
  */
 void arch_irq_set_level(uint32_t irq);
+
+/**
+ * send the interrupts of an ISA IRQ line to a core. the vector does not
+ * change, so an interrupt that comes during the change goes to the old
+ * core or to the new one, and both handle it.
+ * @param irq the IRQ line (0 to 15).
+ * @param cpu the index of the core (cpu_t.index).
+ * @return false if the line cannot move: the line has no I/O APIC entry,
+ *         or the 8259 PICs are in use (they interrupt only the boot core).
+ */
+bool arch_irq_set_cpu(uint32_t irq, uint32_t cpu);
+
+/**
+ * the message address that sends a message-signalled interrupt to a core.
+ * the message data (the vector) is the same on each core.
+ * @param cpu the index of the core (cpu_t.index).
+ * @return the address for the MSI or MSI-X capability of a device.
+ */
+uint64_t arch_msi_address(uint32_t cpu);

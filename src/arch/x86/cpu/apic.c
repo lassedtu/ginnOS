@@ -7,7 +7,8 @@
  * a register, IOWIN reads or writes it. its redirection table has one
  * 64-bit entry per global system interrupt (GSI).
  *
- * the boot core routes the I/O APIC interrupts to itself. each other core
+ * the boot core routes the I/O APIC interrupts to itself; irq_spread()
+ * moves them to the other cores after they start. each other core
  * sets up its own local APIC when it starts (apic_init_ap), with a timer
  * on LOCAL_TIMER_VECTOR at the rate the boot core measured.
  */
@@ -26,6 +27,7 @@
 #include "kernel/scheduler/scheduler.h"
 #include "kernel/klog/klog.h"
 #include "kernel/memory/mmio.h"
+#include "kernel/sync/spinlock.h"
 
 // local APIC registers
 #define LAPIC_ID          0x020
@@ -52,6 +54,7 @@
 // interrupt command register (ICR) bits
 #define ICR_INIT          0x500u
 #define ICR_STARTUP       0x600u
+#define ICR_NMI           0x400u
 #define ICR_PENDING       0x1000u // delivery status: the IPI is not sent yet
 #define ICR_ASSERT        0x4000u
 #define ICR_LEVEL         0x8000u
@@ -95,6 +98,10 @@ typedef struct
 
 static ioapic_t ioapics[ACPI_MAX_IOAPICS];
 static uint32_t ioapic_count;
+
+// IOREGSEL and IOWIN are a pair: a change of an entry by another core
+// between the two accesses selects the wrong register
+static spinlock_t ioapic_lock;
 
 // the I/O APIC entry of each ISA IRQ (filled by apic_init)
 static struct
@@ -433,9 +440,11 @@ void apic_set_irq_masked(uint32_t irq, bool masked)
 
     ioapic_t *ioapic = isa_routes[irq].ioapic;
     uint32_t reg = IOAPIC_REDTBL + isa_routes[irq].index * 2;
+    uint32_t flags = spin_lock_irqsave(&ioapic_lock);
     uint32_t low = ioapic_read(ioapic, reg);
     low = masked ? (low | REDIR_MASKED) : (low & ~REDIR_MASKED);
     ioapic_write(ioapic, reg, low);
+    spin_unlock_irqrestore(&ioapic_lock, flags);
 }
 
 uint8_t apic_id(void)
@@ -452,7 +461,26 @@ void apic_set_irq_level(uint32_t irq)
 
     ioapic_t *ioapic = isa_routes[irq].ioapic;
     uint32_t reg = IOAPIC_REDTBL + isa_routes[irq].index * 2;
+    uint32_t flags = spin_lock_irqsave(&ioapic_lock);
     ioapic_write(ioapic, reg, ioapic_read(ioapic, reg) | REDIR_LEVEL);
+    spin_unlock_irqrestore(&ioapic_lock, flags);
+}
+
+bool apic_set_irq_dest(uint32_t irq, uint8_t lapic_id)
+{
+    if (irq >= 16 || !isa_routes[irq].ioapic)
+    {
+        return false;
+    }
+
+    // the destination is in the high half of the entry; the vector and the
+    // mask in the low half do not change
+    ioapic_t *ioapic = isa_routes[irq].ioapic;
+    uint32_t reg = IOAPIC_REDTBL + isa_routes[irq].index * 2 + 1;
+    uint32_t flags = spin_lock_irqsave(&ioapic_lock);
+    ioapic_write(ioapic, reg, (uint32_t)lapic_id << 24);
+    spin_unlock_irqrestore(&ioapic_lock, flags);
+    return true;
 }
 
 bool apic_init_ap(void)
@@ -518,5 +546,12 @@ void apic_send_ipi(uint8_t target, uint8_t vector)
     // come between the two writes of the ICR
     uint32_t flags = arch_irq_save();
     send_ipi(target, vector);
+    arch_irq_restore(flags);
+}
+
+void apic_send_nmi(uint8_t target)
+{
+    uint32_t flags = arch_irq_save();
+    send_ipi(target, ICR_NMI | ICR_ASSERT);
     arch_irq_restore(flags);
 }

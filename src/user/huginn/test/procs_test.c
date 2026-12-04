@@ -48,6 +48,9 @@ int main(void)
     snprintf(self, sizeof(self), "%s/self", root);
     mkdir(self, 0755); // a folder that is not a process
     write_file("uptime", "10.00 8.00\n");
+    write_file("stat", "cpu  100 0 50 850 0 0 0 0 0 0\n"
+                       "cpu0 60 0 30 410 0 0 0 0 0 0\n"
+                       "cpu1 40 0 20 440 0 0 0 0 0 0\n");
     write_file("meminfo", "MemTotal:\t131072 kB\nMemFree:\t65536 kB\nHeapUsed:\t10 kB\n");
     process(1, "init", 5, 1);
     process(9, "mimir", 100, 20);
@@ -64,16 +67,26 @@ int main(void)
     CHECK_EQ(m->rss_kb, 900);
     CHECK_EQ(m->ticks, 120);
     CHECK(m->cpu == 0); // no sample before
+    CHECK_EQ(first.core_count, 2);
+    CHECK_EQ(first.all.busy, 150);
+    CHECK_EQ(first.cores[1].total, 500);
+    CHECK(first.cpu == 0 && first.cores[0].use == 0);
     CHECK(strcmp(m->state, "sleeping") == 0);
 
-    // two seconds later: idle 1 of 2 seconds; mimir used 0.5 s, init none
+    // two seconds later: the cores were busy 1 of 2 seconds (core 0 for 0.8
+    // of its second, core 1 for 0.2); mimir used 0.5 s, init none
     write_file("uptime", "12.00 9.00\n");
+    write_file("stat", "cpu  200 0 50 950 0 0 0 0 0 0\n"
+                       "cpu0 140 0 30 430 0 0 0 0 0 0\n"
+                       "cpu1 60 0 20 520 0 0 0 0 0 0\n");
     process(9, "mimir", 140, 30);
     process(12, "saga", 3, 0);
     sample_t second;
     CHECK(sample_read(&second, root, &first));
     CHECK_EQ(second.count, 3);
     CHECK(second.cpu > 49.9 && second.cpu < 50.1);
+    CHECK(second.cores[0].use > 79.9 && second.cores[0].use < 80.1);
+    CHECK(second.cores[1].use > 19.9 && second.cores[1].use < 20.1);
     m = sample_find(&second, 9);
     CHECK(m && m->cpu > 24.9 && m->cpu < 25.1);
     const proc_t *init = sample_find(&second, 1);

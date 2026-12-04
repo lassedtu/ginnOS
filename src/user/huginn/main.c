@@ -33,17 +33,13 @@ static void sample(void *data)
     sample_t fresh;
     if (!sample_read(&fresh, "/proc", H.now.count ? &H.now : NULL))
         return;
-    bool first = H.now.uptime == 0;
     sample_free(&H.now);
     H.now = fresh;
-    if (!first)
-    {
-        if (H.cpu_count == HISTORY)
-            memmove(H.cpu, H.cpu + 1, (HISTORY - 1) * sizeof(double));
-        else
-            H.cpu_count++;
-        H.cpu[H.cpu_count - 1] = H.now.cpu;
-    }
+    if (H.cpu_count == HISTORY)
+        memmove(H.cpu, H.cpu + 1, (HISTORY - 1) * sizeof(double));
+    else
+        H.cpu_count++;
+    H.cpu[H.cpu_count - 1] = H.now.cpu;
     processes_update();
     resources_update();
 }
@@ -70,6 +66,10 @@ int main(void)
     if (!H.win)
         return 1;
 
+    // the first sample before the pages: the Resources tab has a line for
+    // each core that it finds
+    sample_read(&H.now, "/proc", NULL);
+
     idunn_widget_t *root = idunn_column(0, 0);
     idunn_box_set_padding(root, 2, 3);
     idunn_widget_t *tabs = idunn_grow(idunn_add(root, idunn_tabs(NULL, NULL)), 1);
@@ -78,7 +78,8 @@ int main(void)
     idunn_window_set_root(H.win, root);
     idunn_window_on_key(H.win, window_key, NULL);
 
-    sample(NULL);
+    processes_update();
+    resources_update();
     idunn_app_every(H.app, SAMPLE_MS, sample, NULL);
     int status = idunn_app_run(H.app);
     sample_free(&H.now);

@@ -14,6 +14,7 @@
 #include "chacha20.h"
 #include "common/memory.h"
 #include "common/string.h"
+#include "kernel/cpu/cpu.h"
 #include "kernel/device/device.h"
 #include "kernel/errno.h"
 #include "kernel/klog/klog.h"
@@ -43,9 +44,16 @@ static uint64_t last_reseed;
 static bool seeded;
 static wait_queue_t seed_waiters;
 
-// the fast pool of the interrupts (only touched with interrupts off)
-static uint32_t fast_pool[4];
-static uint32_t fast_events;
+// the fast pool of the interrupts, one for each core as in Linux: the
+// interrupts of two cores can come at the same time. a core touches only
+// its own pool, with interrupts off, so the pools need no lock
+typedef struct
+{
+    uint32_t pool[4];
+    uint32_t events;
+} fast_pool_t;
+
+static fast_pool_t fast_pools[CPU_MAX];
 
 static device_t random_device;
 static device_t urandom_device;
@@ -159,21 +167,23 @@ uint32_t random_u32(void)
 void random_add_interrupt(uint32_t irq)
 {
     uint64_t cycles = arch_cycle_count();
+    fast_pool_t *fast = &fast_pools[cpu_current()->index];
+    uint32_t *pool = fast->pool;
     // a small add-rotate-xor mix; the pool hashes it properly later
-    fast_pool[0] += (uint32_t)cycles;
-    fast_pool[1] ^= (uint32_t)(cycles >> 32) + irq;
-    fast_pool[2] += fast_pool[1] << 7 | fast_pool[1] >> 25;
-    fast_pool[3] ^= fast_pool[0] << 13 | fast_pool[0] >> 19;
-    fast_pool[0] += fast_pool[3];
-    fast_pool[1] += fast_pool[2] << 11 | fast_pool[2] >> 21;
-    if (++fast_events < FAST_POOL_EVENTS)
+    pool[0] += (uint32_t)cycles;
+    pool[1] ^= (uint32_t)(cycles >> 32) + irq;
+    pool[2] += pool[1] << 7 | pool[1] >> 25;
+    pool[3] ^= pool[0] << 13 | pool[0] >> 19;
+    pool[0] += pool[3];
+    pool[1] += pool[2] << 11 | pool[2] >> 21;
+    if (++fast->events < FAST_POOL_EVENTS)
     {
         return;
     }
-    fast_events = 0;
+    fast->events = 0;
     // one bit for each 64 interrupts until seeded, as Linux; more is
     // credited only to make a machine without a CPU generator start sooner
-    random_add(fast_pool, sizeof(fast_pool), seeded ? 1 : 4);
+    random_add(fast->pool, sizeof(fast->pool), seeded ? 1 : 4);
 }
 
 /**

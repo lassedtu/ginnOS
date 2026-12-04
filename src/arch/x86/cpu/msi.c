@@ -13,6 +13,7 @@
 #include "apic.h"
 #include "isr.h"
 #include "irq.h"
+#include "kernel/cpu/cpu.h"
 
 // the vectors for devices: after the ISA IRQs (0x20 to 0x2F), below the
 // syscall gate (0x80)
@@ -60,11 +61,17 @@ bool arch_msi_alloc(device_irq_handler_t handler, void *context, uint64_t *addre
         vectors[i].context = context;
         isr_register_handler((int)(DEVICE_VECTOR_FIRST + i), msi_handler);
 
-        *address = MSI_ADDRESS_BASE | ((uint32_t)apic_id() << 12);
+        // the boot core; irq_spread() can move the message later
+        *address = arch_msi_address(0);
         *data = DEVICE_VECTOR_FIRST + i;
         return true;
     }
     return false;
+}
+
+uint64_t arch_msi_address(uint32_t cpu)
+{
+    return MSI_ADDRESS_BASE | ((uint32_t)cpus[cpu].apic_id << 12);
 }
 
 void arch_irq_set_level(uint32_t irq)

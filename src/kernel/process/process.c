@@ -643,28 +643,42 @@ void process_set_name(process_t *proc, const char *path)
     proc->name[i] = '\0';
 }
 
-static uint64_t idle_ticks;
-
 uint64_t process_idle_ticks(void)
 {
-    return idle_ticks;
+    // the sum of all cores, as the idle time in Linux's /proc/uptime
+    uint64_t idle = 0;
+    for (uint32_t i = 0; i < cpu_count; i++)
+    {
+        idle += cpus[i].times.idle;
+    }
+    return idle;
 }
 
 void process_account_tick(bool user)
 {
-    process_t *proc = cpu_current()->current;
+    cpu_t *cpu = cpu_current();
+    process_t *proc = cpu->current;
     if (!proc || proc->pid == PID_NONE)
     {
-        idle_ticks++; // the idle loop
+        cpu->times.idle++; // the idle loop
         return;
     }
     if (user)
     {
         proc->utime++;
+        if (proc->nice > 0)
+        {
+            cpu->times.nice++;
+        }
+        else
+        {
+            cpu->times.user++;
+        }
     }
     else
     {
         proc->stime++;
+        cpu->times.system++;
     }
 }
 

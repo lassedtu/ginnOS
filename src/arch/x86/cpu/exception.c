@@ -204,6 +204,10 @@ void exception_handler(struct registers *regs)
     // a fault in user code is the program's: it gets a signal (by default
     // it dies) and the kernel goes on
     uint32_t vector = (uint32_t)regs->interrupt;
+    if (vector == 2 && panic_in_progress())
+    {
+        arch_halt_forever(); // another core panics and stops this one
+    }
     int sig = signal_for_vector(vector);
     process_t *proc = process_current();
     if ((regs->cs & 3u) == 3u && sig != 0 && proc)

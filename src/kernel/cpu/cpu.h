@@ -20,6 +20,20 @@
 struct process;
 struct user_space;
 
+/**
+ * the timer ticks of a core since boot, as the "cpu" lines of Linux's
+ * /proc/stat. only the core itself adds to them, in its timer interrupt.
+ * another core that reads them on i686 can see a torn value when the low
+ * half overflows (after 497 days), which is only for display.
+ */
+typedef struct
+{
+    uint64_t user;   // user code of a process with nice 0 or less
+    uint64_t nice;   // user code of a process with nice 1 or more
+    uint64_t system; // kernel code for a process
+    uint64_t idle;   // the idle task
+} cpu_times_t;
+
 /** the data of one core */
 typedef struct cpu
 {
@@ -34,6 +48,9 @@ typedef struct cpu
     struct process *run_tail;
     uint32_t run_count;
     uint32_t ticks_remaining; // timer ticks before the scheduler switches
+    uint32_t balance_ticks;   // timer ticks since the last check of the balance
+    uint32_t pulls;           // the processes this core took from other cores
+    cpu_times_t times;        // the ticks of this core since boot (process_account_tick)
     uint32_t apic_id;         // the local APIC id of the core
     uintptr_t idle_stack;     // the bottom of the stack the core starts on (0: boot core)
     volatile bool online;     // set by the core when it has started

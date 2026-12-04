@@ -8,7 +8,7 @@
  *   main.c       the window, the tabs, a sample each second
  *   procs.c      a sample of /proc (plain C, host tested)
  *   processes.c  the Processes tab: the list, the filter, End process
- *   resources.c  the Resources tab: the CPU graph, the memory, the uptime
+ *   resources.c  the Resources tab: the CPU graph, the cores, the memory, the uptime
  */
 
 #include "procs.h"
