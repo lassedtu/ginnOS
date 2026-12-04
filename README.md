@@ -188,7 +188,8 @@ console. Everything below is implemented and working today.
   `mkfifo`); freed inodes and truncated blocks go back to the volume
   (`e2fsck` finds no errors after the test programs run)
 - `flock` file locks
-- A write-through, LRU sector cache (512 KiB) under the root filesystem
+- A write-through, LRU sector cache (512 KiB) under the root filesystem;
+  `fsync`, `sync` and `reboot` flush the write cache of the drive
 - devfs at `/dev`, over the device registry: the disks, `tty0`, `console`,
   `fb0`, `display`, `kbd`, `input`, `dsp`, `mixer`, `kmsg`, `null`,
   `random`, `urandom`, `ptmx` and `pts/`
@@ -230,8 +231,8 @@ console. Everything below is implemented and working today.
 - Signals: `kill`, `tgkill`, `sigaction`, `sigprocmask`, `sigreturn`,
   `sigpending`, `sigsuspend`, `alarm`
 - Files: `open`, `close`, `read`, `write`, `pread`, `pwrite`, `lseek`,
-  `ftruncate`, `fsync`, `fcntl`, `flock`, `dup2`, `pipe`, `poll`, `stat`,
-  `fstat`, `access`, `rename`, `unlink`, `mkdir`, `rmdir`, `getdents`,
+  `ftruncate`, `fsync`, `fdatasync`, `sync`, `fcntl`, `flock`, `dup2`,
+  `pipe`, `poll`, `stat`, `fstat`, `access`, `rename`, `unlink`, `mkdir`, `rmdir`, `getdents`,
   `getcwd`, `chdir`, `chmod`, `fchmod`, `chown`, `fchown`, and the `*at`
   calls (`openat`, `mkdirat`, `unlinkat`, `renameat`, `fstatat`,
   `faccessat`, `fchmodat`, `fchownat`, `symlinkat`, `readlinkat`, `linkat`,
