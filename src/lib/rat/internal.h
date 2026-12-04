@@ -306,6 +306,13 @@ int rat_check_depends(rat_t *rat, const rat_info_t *info, rat_error_t *err);
 int rat_check_dependents(rat_t *rat, const rat_info_t *info, rat_error_t *err);
 
 /**
+ * the message for a name that the index does not have, with the names
+ * that are near it ("did you mean").
+ * @return -1.
+ */
+int rat_fail_missing(const rat_index_t *index, const char *name, rat_error_t *err);
+
+/**
  * check that no installed package needs a package.
  * @return 0, or -1 with the packages that need it in err.
  */

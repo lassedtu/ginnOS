@@ -48,7 +48,8 @@ static void usage(FILE *out)
     }
     fprintf(out, "\nOptions:\n"
                  "  --root DIR   work on the root file system at DIR, not on /\n"
-                 "  --force      install, upgrade: replace files that no package owns\n"
+                 "  --force      install, upgrade: replace files that no package owns, and\n"
+                 "               install without the packages it needs\n"
                  "               remove: remove a package that other packages need\n"
                  "  --downgrade  install: replace a package with an older version\n"
                  "  -y, --yes    upgrade: do not ask before the change\n"

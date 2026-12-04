@@ -374,6 +374,24 @@ done:
     return result;
 }
 
+int rat_fail_missing(const rat_index_t *index, const char *name, rat_error_t *err)
+{
+    const char *near[3];
+    int found = rat_index_similar(index, name, near, 3);
+    int n = snprintf(err->message, sizeof(err->message), "the repository has no package %s",
+                     name);
+    for (int i = 0; i < found && n > 0 && (size_t)n < sizeof(err->message); i++)
+    {
+        n += snprintf(err->message + n, sizeof(err->message) - (size_t)n, "%s%s",
+                      i == 0 ? "; did you mean " : (i == found - 1 ? " or " : ", "), near[i]);
+    }
+    if (found > 0 && n > 0 && (size_t)n < sizeof(err->message))
+    {
+        snprintf(err->message + n, sizeof(err->message) - (size_t)n, "?");
+    }
+    return -1;
+}
+
 int rat_install_name(rat_t *rat, const char *name, unsigned flags, rat_note_t note,
                      rat_progress_t progress, void *context, rat_error_t *err)
 {
@@ -393,20 +411,7 @@ int rat_install_name(rat_t *rat, const char *name, unsigned flags, rat_note_t no
     const rat_remote_t *remote = rat_index_find(&index, name);
     if (!remote)
     {
-        const char *near[3];
-        int found = rat_index_similar(&index, name, near, 3);
-        int n = snprintf(err->message, sizeof(err->message),
-                         "the repository has no package %s", name);
-        for (int i = 0; i < found && n > 0 && (size_t)n < sizeof(err->message); i++)
-        {
-            n += snprintf(err->message + n, sizeof(err->message) - (size_t)n, "%s%s",
-                          i == 0 ? "; did you mean " : (i == found - 1 ? " or " : ", "),
-                          near[i]);
-        }
-        if (found > 0 && n > 0 && (size_t)n < sizeof(err->message))
-        {
-            snprintf(err->message + n, sizeof(err->message) - (size_t)n, "?");
-        }
+        rat_fail_missing(&index, name, err);
         rat_index_free(&index);
         return -1;
     }

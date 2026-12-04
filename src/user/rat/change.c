@@ -20,10 +20,11 @@ static void warn_if_in_ram(const rat_t *rat)
     }
 }
 
-/** the librat flags of the options */
+/** the librat flags of the options. --force also skips the checks of the depends */
 static unsigned install_flags(const options_t *options)
 {
-    return (options->force ? RAT_FORCE : 0) | (options->downgrade ? RAT_DOWNGRADE : 0);
+    return (options->force ? RAT_FORCE | RAT_NODEPS : 0) |
+           (options->downgrade ? RAT_DOWNGRADE : 0);
 }
 
 /**
@@ -88,17 +89,18 @@ static int install_file(rat_t *rat, const options_t *options, const char *path)
 
 /**
  * install or upgrade a package of the index by name.
+ * @param flags more librat flags than those of the options (RAT_DEPEND).
  * @param err gets the reason of a failure, which is not printed.
  * @return 0, or -1.
  */
 static int install_name_quiet(rat_t *rat, const options_t *options, const rat_index_t *index,
-                              const char *name, rat_error_t *err)
+                              const char *name, unsigned flags, rat_error_t *err)
 {
     rat_info_t old;
     bool upgrade = installed_before(rat, name, &old);
     progress_t progress = {false};
-    int result = rat_install_name(rat, name, install_flags(options), out_note, out_progress,
-                                  &progress, err);
+    int result = rat_install_name(rat, name, install_flags(options) | flags, out_note,
+                                  out_progress, &progress, err);
     out_progress_end(&progress);
     const rat_remote_t *remote = rat_index_find(index, name);
     if (result == 0 && remote)
@@ -112,17 +114,111 @@ static int install_name_quiet(rat_t *rat, const options_t *options, const rat_in
     return result;
 }
 
-/** install or upgrade a package of the index by name. @return the exit status */
-static int install_name(rat_t *rat, const options_t *options, const rat_index_t *index,
-                        const char *name)
+/**
+ * a named package that is installed in the version of the index: one
+ * that only other packages needed is now marked as one that the person
+ * asked for, so rat autoremove keeps it. any other is an error, as before.
+ * @param status gets EXIT_FAILED after an error.
+ * @return true if the package is installed in the version of the index.
+ */
+static bool same_installed(rat_t *rat, const rat_step_t *step, int *status)
 {
-    rat_error_t err;
-    if (install_name_quiet(rat, options, index, name, &err) != 0)
+    rat_info_t info;
+    const rat_info_t *remote = &step->remote->info;
+    if (!installed_before(rat, remote->name, &info))
     {
-        out_error("cannot install %s: %s", name, err.message);
+        return false;
+    }
+    bool same = rat_version_compare(info.version, info.release, remote->version,
+                                    remote->release) == 0;
+    bool was_depend = info.as_depend;
+    rat_info_free(&info);
+    if (!same)
+    {
+        return false;
+    }
+    rat_error_t err;
+    if (!was_depend)
+    {
+        out_error("cannot install %s: %s %s-%ld is already installed", remote->name,
+                  remote->name, remote->version, remote->release);
+        *status = EXIT_FAILED;
+    }
+    else if (rat_set_reason(rat, remote->name, false, &err) != 0)
+    {
+        out_error("%s", err.message);
+        *status = EXIT_FAILED;
+    }
+    else
+    {
+        printf("%s %s-%ld is already installed; rat autoremove now keeps it.\n", remote->name,
+               remote->version, remote->release);
+    }
+    return true;
+}
+
+/** print the packages that the steps add for the named ones: "Also needed: ..." */
+static void print_also_needed(const rat_step_t *steps, int count)
+{
+    bool any = false;
+    for (int i = 0; i < count; i++)
+    {
+        const rat_info_t *info = &steps[i].remote->info;
+        if (steps[i].as_depend)
+        {
+            printf("%s %s %s-%ld", any ? "," : "Also needed:", info->name, info->version,
+                   info->release);
+            any = true;
+        }
+    }
+    if (any)
+    {
+        printf(".\n");
+    }
+}
+
+/**
+ * install the packages of the index with the packages that they need,
+ * each package in its own change, the depends first. after a failed
+ * install the next steps do not start: they can need the package that
+ * failed.
+ * @return the exit status.
+ */
+static int install_names(rat_t *rat, const options_t *options, const rat_index_t *index,
+                         int count, char **names)
+{
+    rat_step_t *steps;
+    int step_count;
+    rat_error_t err;
+    if (rat_resolve(rat, index, (const char *const *)names, count, &steps, &step_count, &err) !=
+        0)
+    {
+        out_error("cannot install: %s", err.message);
         return EXIT_FAILED;
     }
-    return EXIT_OK;
+    print_also_needed(steps, step_count);
+    int status = EXIT_OK;
+    for (int i = 0; i < step_count; i++)
+    {
+        const char *name = steps[i].remote->info.name;
+        if (!steps[i].as_depend && same_installed(rat, &steps[i], &status))
+        {
+            continue;
+        }
+        if (install_name_quiet(rat, options, index, name, steps[i].as_depend ? RAT_DEPEND : 0,
+                               &err) != 0)
+        {
+            out_error("cannot install %s: %s", name, err.message);
+            status = EXIT_FAILED;
+            if (i + 1 < step_count)
+            {
+                printf("The other packages were not installed.\n");
+            }
+            break;
+        }
+    }
+    rat_steps_free(steps);
+    return status;
 }
 
 int cmd_install(const options_t *options, int argc, char **argv)
@@ -143,35 +239,41 @@ int cmd_install(const options_t *options, int argc, char **argv)
     }
     warn_if_in_ram(rat);
 
-    // the index is read here only for the warning about its age and the
-    // version in the message; rat_install_name reads and checks it again
-    rat_index_t index = {0};
-    rat_error_t err;
-    bool have_index = false;
-    for (int i = 0; i < argc && !have_index; i++)
+    // the names first: a package file can need a package of the index
+    char *names[argc];
+    int name_count = 0;
+    for (int i = 0; i < argc; i++)
     {
         if (!arg_is_file(argv[i]))
         {
-            have_index = rat_index_load(rat, &index, &err) == 0;
-            if (have_index)
-            {
-                warn_if_index_old(&index);
-            }
-            break;
+            names[name_count++] = argv[i];
         }
     }
-
     int status = EXIT_OK;
+    if (name_count > 0)
+    {
+        rat_index_t index;
+        rat_error_t err;
+        if (rat_index_load(rat, &index, &err) != 0)
+        {
+            out_error("%s", err.message);
+            status = EXIT_FAILED;
+        }
+        else
+        {
+            warn_if_index_old(&index);
+            status = install_names(rat, options, &index, name_count, names);
+            rat_index_free(&index);
+        }
+    }
     for (int i = 0; i < argc; i++)
     {
-        int one = arg_is_file(argv[i]) ? install_file(rat, options, argv[i])
-                                        : install_name(rat, options, &index, argv[i]);
+        int one = arg_is_file(argv[i]) ? install_file(rat, options, argv[i]) : EXIT_OK;
         if (one != EXIT_OK)
         {
             status = one;
         }
     }
-    rat_index_free(&index);
     rat_close(rat);
     return status;
 }
@@ -375,7 +477,8 @@ static int upgrade_all(rat_t *rat, const options_t *options, const rat_index_t *
         for (int i = 0; i < count; i++)
         {
             if (!done[i] &&
-                install_name_quiet(rat, options, index, items[i].installed.name, &errors[i]) == 0)
+                install_name_quiet(rat, options, index, items[i].installed.name, RAT_DEPEND,
+                                   &errors[i]) == 0)
             {
                 done[i] = true;
                 left--;

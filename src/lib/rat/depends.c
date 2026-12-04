@@ -206,7 +206,7 @@ int rat_resolve(rat_t *rat, const rat_index_t *index, const char *const *names, 
         const rat_remote_t *remote = rat_index_find(index, names[i]);
         if (!remote)
         {
-            rat_fail(err, "the repository has no package %s", names[i]);
+            rat_fail_missing(index, names[i], err);
             goto done;
         }
         if (walk(&r, remote, false) != 0)
