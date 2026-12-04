@@ -176,6 +176,22 @@ void signal_fork(struct process *child, const struct process *parent);
 void signal_exec(struct process *proc);
 
 /**
+ * take the lock of the signal state of all processes, with interrupts
+ * masked. it also guards the exit and exec state of each thread group
+ * (group_exiting, group_status, exec_thread) and the waitpid reports, as
+ * the signal_struct lock does in Linux. it nests outside the process
+ * table lock and sched_lock.
+ * @return the interrupt state for signal_state_unlock().
+ */
+uint32_t signal_state_lock(void);
+
+/**
+ * release the lock that signal_state_lock() took.
+ * @param flags the value from signal_state_lock().
+ */
+void signal_state_unlock(uint32_t flags);
+
+/**
  * set up signal handling. call once at boot.
  */
 void signal_init(void);

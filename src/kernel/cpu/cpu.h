@@ -38,6 +38,9 @@ typedef struct cpu
 /** the data of all cores; index 0 is the boot core */
 extern cpu_t cpus[CPU_MAX];
 
+/** true once cpu_init_boot() has run, so cpu_current() is valid */
+extern bool cpu_ready;
+
 /**
  * set up the cpu_t of the boot core and point the per-CPU segment at it.
  * call it once, right after the GDT is loaded, before anything uses

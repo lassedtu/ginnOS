@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * kernel locking rules (uniprocessor):
+ * kernel locking rules:
  *
  * - syscalls run with interrupts enabled (int 0x80 is a trap gate) and the
  *   timer can switch processes anywhere in kernel code, so any data shared
@@ -22,27 +22,36 @@
  *   runs on the boot stack until it starts a child); see
  *   scheduler_is_active().
  * - never sleep (mutex, wait queue) while holding a spinlock, except
- *   through wait_queue_block_locked() on that same lock. locks don't nest
- *   except heap_lock -> pmm_lock (heap growth).
- * - avoid spin_lock / spin_unlock: spin_unlock enables interrupts
- *   unconditionally, which is wrong whenever the caller had them masked.
+ *   through wait_queue_block_locked() on that same lock.
+ * - the lock order: a lock on the left can be held while the lock on its
+ *   right is taken, never the other way round. sched_lock is the
+ *   innermost: code that holds it takes no other lock.
+ *     a mutex -> any spinlock
+ *     signal_lock (signal.c) -> the process table lock -> sched_lock
+ *     the lock of a wait_queue_block_locked() caller -> sched_lock
+ *     a futex bucket lock -> sched_lock
+ *     the page lock of a user space (vma.h) -> pmm_lock
+ *     heap_lock -> pmm_lock (heap growth)
+ * - use spin_lock / spin_unlock only where interrupts are masked already
+ *   (an IRQ handler, or inside an irqsave lock). they do not change the
+ *   interrupt state.
+ * - "interrupts are masked" is not a lock: it stops only this core. data
+ *   that two cores can change needs a spinlock.
  * - lock assertions (KASSERT) are compiled out under NDEBUG; they only fire
  *   in `make debug` builds.
  */
 
 /**
- * spinlock primitive for protecting data shared between process context
- * and interrupt handlers.
+ * a ticket spinlock, as Linux had before its queued spinlocks. a core takes
+ * the next ticket with one atomic add and spins until the owner field
+ * comes to its ticket, so the cores get the lock in the order they asked
+ * for it and no core waits for ever.
  *
- * ginnOS is currently uniprocessor, so a "spin" lock never actually spins:
- * masking interrupts is enough to make a critical section atomic against
- * both preemption and IRQ handlers. the locked field is still tracked and
- * asserted so the semantics stay correct if this is ever extended to real
- * spinning on SMP.
- *
- * prefer the irqsave/irqrestore variants for any lock that an interrupt
- * handler might also take, since they restore the prior interrupt state
- * instead of blindly re-enabling interrupts.
+ * the lock does not stop the timer from switching to another process, so
+ * a holder must have interrupts masked on its core: use the irqsave
+ * variants, or spin_lock() when interrupts are off already. a process that
+ * holds a spinlock must never sleep (wait_queue_block_locked() is the one
+ * exception: it releases the lock).
  */
 
 #include "common/stdint.h"
@@ -52,7 +61,9 @@
  */
 typedef struct
 {
-    volatile uint32_t locked; // 0 = free, 1 = held
+    volatile uint32_t next;  // the ticket that the next core gets
+    volatile uint32_t owner; // the ticket that holds the lock
+    volatile uint32_t holder; // the index + 1 of the core that holds it, 0 when free
 } spinlock_t;
 
 /**
@@ -62,22 +73,22 @@ typedef struct
 void spinlock_init(spinlock_t *lock);
 
 /**
- * acquire a lock, disabling interrupts for the critical section.
- * pairs with spin_unlock(). use this only when the caller knows
- * interrupts are enabled on entry; otherwise use spin_lock_irqsave().
+ * acquire a lock. it does not change the interrupt state, so interrupts
+ * must be masked already (as in Linux's spin_lock in an IRQ handler).
+ * pairs with spin_unlock().
  * @param lock the lock to acquire.
  */
 void spin_lock(spinlock_t *lock);
 
 /**
- * release a lock and re-enable interrupts.
- * pairs with spin_lock().
+ * release a lock that spin_lock() took. it does not change the interrupt
+ * state.
  * @param lock the lock to release.
  */
 void spin_unlock(spinlock_t *lock);
 
 /**
- * acquire a lock, saving the prior interrupt state before disabling it.
+ * mask interrupts on this core, then acquire a lock.
  * safe to nest: the returned flags carry whether interrupts were enabled
  * on entry. pairs with spin_unlock_irqrestore().
  * @param lock the lock to acquire.
@@ -92,3 +103,10 @@ uint32_t spin_lock_irqsave(spinlock_t *lock);
  * @param flags the value returned by spin_lock_irqsave().
  */
 void spin_unlock_irqrestore(spinlock_t *lock, uint32_t flags);
+
+/**
+ * check if the core that runs the call holds a lock. for assertions.
+ * @param lock the lock to check.
+ * @return true if this core holds it.
+ */
+bool spin_is_held(const spinlock_t *lock);

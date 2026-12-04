@@ -24,6 +24,7 @@
 typedef struct
 {
     volatile bool done;   // set by completion_signal, cleared by the waiter
+    spinlock_t lock;      // guards done
     bool use_irq;         // the device has a working interrupt
     const char *name;     // for the kernel log
     timed_queue_t queue;  // the sleeping waiter

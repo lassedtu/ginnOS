@@ -2,9 +2,13 @@
 
 #include "arch/arch.h"
 #include "kernel/assert.h"
+#include "kernel/process/process.h"
+#include "kernel/scheduler/scheduler.h"
 #include "kernel/signal/signal.h"
 
-// every timed queue; changed with interrupts masked
+// every timed queue. the list, and the deadline of each queue, are
+// guarded by sched_lock, so the deadline is set in the same step as the
+// waiter goes on the queue, and a tick cannot clear it in between
 static timed_queue_t *queues;
 
 void timed_queue_init(timed_queue_t *queue)
@@ -12,32 +16,80 @@ void timed_queue_init(timed_queue_t *queue)
     wait_queue_init(&queue->waiters);
     queue->deadline = TIMER_NEVER;
 
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&sched_lock);
     queue->next = queues;
     queues = queue;
+    scheduler_unlock(flags);
+}
+
+/**
+ * the common sleep of the timed queues.
+ * @param lock the caller's lock, released while asleep, or NULL.
+ * @param word with seen: do not sleep if *word is no longer seen, or NULL.
+ */
+static void sleep_on(timed_queue_t *queue, uint64_t deadline, spinlock_t *lock,
+                     const volatile uint32_t *word, uint32_t seen, bool interruptible)
+{
+    if (!process_current())
+    {
+        return;
+    }
+
+    uint32_t flags = arch_irq_save();
+    spin_lock(&sched_lock);
+    if (word && *word != seen)
+    {
+        spin_unlock(&sched_lock);
+        arch_irq_restore(flags);
+        return;
+    }
+
+    if (deadline < queue->deadline)
+    {
+        queue->deadline = deadline;
+    }
+    if (lock)
+    {
+        spin_unlock(lock);
+    }
+    wait_queue_sleep_locked(&queue->waiters, interruptible);
+    spin_unlock(&sched_lock);
+    process_reap_orphans();
+
+    if (lock)
+    {
+        spin_lock(lock);
+    }
     arch_irq_restore(flags);
 }
 
 void timed_queue_block(timed_queue_t *queue, uint64_t deadline)
 {
-    KASSERT(!arch_irqs_enabled(), "timed_queue_block: interrupts enabled");
-
-    if (deadline < queue->deadline)
-    {
-        queue->deadline = deadline;
-    }
-    wait_queue_block(&queue->waiters);
+    sleep_on(queue, deadline, NULL, NULL, 0, false);
 }
 
 void timed_queue_block_interruptible(timed_queue_t *queue, uint64_t deadline)
 {
-    KASSERT(!arch_irqs_enabled(), "timed_queue_block_interruptible: interrupts enabled");
+    sleep_on(queue, deadline, NULL, NULL, 0, true);
+}
 
-    if (deadline < queue->deadline)
-    {
-        queue->deadline = deadline;
-    }
-    wait_queue_block_interruptible(&queue->waiters);
+void timed_queue_block_locked(timed_queue_t *queue, uint64_t deadline, spinlock_t *lock)
+{
+    KASSERT(spin_is_held(lock), "timed_queue_block_locked: lock not held");
+    sleep_on(queue, deadline, lock, NULL, 0, false);
+}
+
+void timed_queue_block_locked_interruptible(timed_queue_t *queue, uint64_t deadline,
+                                            spinlock_t *lock)
+{
+    KASSERT(spin_is_held(lock), "timed_queue_block_locked_interruptible: lock not held");
+    sleep_on(queue, deadline, lock, NULL, 0, true);
+}
+
+void timed_queue_wait_word(timed_queue_t *queue, uint64_t deadline, const volatile uint32_t *word,
+                           uint32_t seen)
+{
+    sleep_on(queue, deadline, NULL, word, seen, true);
 }
 
 void timed_queue_wake_all(timed_queue_t *queue)
@@ -68,15 +120,18 @@ void timer_tick(uint64_t now)
         poll_hooks[i](now);
     }
 
+    // the timer interrupt runs with interrupts masked
+    spin_lock(&sched_lock);
     for (timed_queue_t *queue = queues; queue; queue = queue->next)
     {
         if (queue->deadline <= now)
         {
             // the waiters set the next earliest deadline as they sleep again
             queue->deadline = TIMER_NEVER;
-            wait_queue_wake_all(&queue->waiters);
+            wait_queue_wake_all_locked(&queue->waiters);
         }
     }
+    spin_unlock(&sched_lock);
 }
 
 uint64_t timer_now(void)

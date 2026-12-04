@@ -2,6 +2,7 @@
 
 #include "arch/arch.h"
 #include "arch/x86/cpu/gdt.h"
+#include "kernel/sync/atomic.h"
 #include "kernel/sync/futex.h"
 #include "kernel/memory/pmm.h"
 #include "kernel/memory/heap.h"
@@ -189,13 +190,13 @@ int exec_program(const char *path, const char **argv)
 static void end_other_threads(process_t *proc)
 {
     process_t *leader = proc->leader;
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = signal_state_lock();
     bool others_first = leader->group_exiting || (leader->exec_thread && leader->exec_thread != proc);
     if (!others_first)
     {
         leader->exec_thread = proc;
     }
-    arch_irq_restore(flags);
+    signal_state_unlock(flags);
     if (others_first)
     {
         usermode_end_thread();
@@ -468,13 +469,13 @@ static void thread_exit(int32_t status)
     process_t *leader = proc->leader;
 
     // while the group ends, each thread ends with the group's status
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = signal_state_lock();
     if (leader->group_exiting)
     {
         status = leader->group_status;
     }
-    bool last = --leader->threads == 0;
-    arch_irq_restore(flags);
+    signal_state_unlock(flags);
+    bool last = atomic_dec_and_test(&leader->threads);
 
     if (last && proc->tgid == PID_INIT)
     {
@@ -516,8 +517,15 @@ static void thread_exit(int32_t status)
     // resumes, so the state is never restored.
     arch_disable_interrupts();
 
+    // the zombie state is set under the lock that waitpid searches with
+    flags = signal_state_lock();
     proc->state = PROC_STATE_ZOMBIE;
     proc->exit_status = status;
+    if (last)
+    {
+        leader->exit_status = status;
+    }
+    signal_state_unlock(flags);
     scheduler_remove(proc);
 
     if (proc != leader)
@@ -529,13 +537,13 @@ static void thread_exit(int32_t status)
 
     if (last)
     {
-        leader->exit_status = status;
         // parent_pid is PID_NONE if the parent exited first
         process_t *parent = process_get(leader->parent_pid);
         if (parent)
         {
             // a parent in waitpid sleeps on its leader's child_exit queue
             signal_send_process(parent, SIGCHLD);
+            atomic_inc(&parent->child_events);
             wait_queue_wake_all(&parent->child_exit);
         }
         else
@@ -564,13 +572,13 @@ static void group_exit(int32_t status)
     process_t *proc = process_current();
     process_t *leader = proc->leader;
 
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = signal_state_lock();
     if (!leader->group_exiting)
     {
         leader->group_exiting = true;
         leader->group_status = status;
     }
-    arch_irq_restore(flags);
+    signal_state_unlock(flags);
 
     if (leader->threads > 1)
     {

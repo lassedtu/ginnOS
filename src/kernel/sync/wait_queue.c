@@ -2,11 +2,19 @@
 #include "kernel/scheduler/scheduler.h"
 #include "arch/arch.h"
 #include "kernel/assert.h"
+#include "kernel/cpu/cpu.h"
+#include "kernel/signal/signal.h"
+
+/*
+ * the list of each wait queue is guarded by sched_lock (scheduler.h), the
+ * same lock as the ready queue, so a process moves from one to the other
+ * in one step and no core sees it in neither.
+ */
 
 /**
  * append a process to the tail of the queue. the list is singly-linked
  * and short (usually one waiter), so an O(n) tail walk is fine and avoids
- * carrying a tail pointer. caller must hold interrupts disabled.
+ * carrying a tail pointer. the caller holds sched_lock.
  */
 static void queue_append(wait_queue_t *wq, process_t *proc)
 {
@@ -31,74 +39,104 @@ void wait_queue_init(wait_queue_t *wq)
     wq->head = NULL;
 }
 
-/**
- * put the current process to sleep on the queue and run something else.
- * returns once another context has woken it. caller must hold interrupts
- * disabled, so a wake cannot land between enqueuing and yielding.
- */
-static void block_current(wait_queue_t *wq, process_t *proc, bool interruptible)
+void wait_queue_sleep_locked(wait_queue_t *wq, bool interruptible)
 {
-    // without a running scheduler the yield below returns at once, and the
+    KASSERT(spin_is_held(&sched_lock), "wait_queue_sleep_locked without sched_lock");
+
+    // without a running scheduler the switch below returns at once, and the
     // caller's retry would queue this process a second time
     KASSERT(scheduler_is_active(), "wait queue: blocking before the scheduler runs");
+
+    process_t *proc = process_current();
+
+    // a sender sets the signal pending, then takes sched_lock to wake the
+    // process: one that is already pending is seen here, a later one finds
+    // the process on the queue
+    if (interruptible && signal_pending(proc))
+    {
+        return;
+    }
 
     proc->state = PROC_STATE_BLOCKED;
     proc->waiting_on = wq;
     proc->interruptible = interruptible;
-    scheduler_remove(proc);
+    scheduler_remove_locked(proc);
     queue_append(wq, proc);
+    cpu_current()->ticks_remaining = 0;
 
-    // the yield runs the next process; when we are later woken and
-    // rescheduled, execution resumes here.
-    scheduler_yield();
+    // the switch runs the next process; when this one is woken and
+    // scheduled again, it continues here
+    schedule_locked();
 }
 
 /**
- * block_current for the current process, interrupts masked around it.
+ * sleep on a queue, with the caller's lock (or NULL) released while
+ * asleep and taken again on return. with a word, the process does not
+ * sleep if the word no longer has the value seen.
  */
-static void block_masked(wait_queue_t *wq, bool interruptible)
+static void block_full(wait_queue_t *wq, spinlock_t *lock, const volatile uint32_t *word,
+                       uint32_t seen, bool interruptible)
 {
-    process_t *proc = process_current();
-    if (!proc)
+    if (!process_current())
     {
         return;
     }
 
+    // the process is on the queue before the caller's lock is free: a
+    // waker must take that lock to change the condition, then sched_lock
+    // to wake, so it finds this process queued
     uint32_t flags = arch_irq_save();
-    block_current(wq, proc, interruptible);
+    spin_lock(&sched_lock);
+    if (word && *word != seen)
+    {
+        spin_unlock(&sched_lock);
+        arch_irq_restore(flags);
+        return;
+    }
+    if (lock)
+    {
+        spin_unlock(lock);
+    }
+    wait_queue_sleep_locked(wq, interruptible);
+    spin_unlock(&sched_lock);
+    process_reap_orphans();
+
+    // taken after sched_lock is free: sched_lock is the innermost lock
+    if (lock)
+    {
+        spin_lock(lock);
+    }
     arch_irq_restore(flags);
+}
+
+static void block(wait_queue_t *wq, spinlock_t *lock, bool interruptible)
+{
+    block_full(wq, lock, NULL, 0, interruptible);
 }
 
 void wait_queue_block(wait_queue_t *wq)
 {
-    block_masked(wq, false);
+    block(wq, NULL, false);
 }
 
 void wait_queue_block_interruptible(wait_queue_t *wq)
 {
-    block_masked(wq, true);
+    block(wq, NULL, true);
+}
+
+void wait_queue_wait_word(wait_queue_t *wq, const volatile uint32_t *word, uint32_t seen)
+{
+    block_full(wq, NULL, word, seen, true);
 }
 
 /**
- * block_current with a spinlock released while asleep.
+ * block() for a caller that holds a spinlock with interrupts masked.
  */
 static void block_locked(wait_queue_t *wq, spinlock_t *lock, bool interruptible)
 {
-    process_t *proc = process_current();
-
     KASSERT(!arch_irqs_enabled(), "wait_queue_block_locked: interrupts enabled");
-    KASSERT(lock->locked == 1, "wait_queue_block_locked: lock not held");
-
-    if (!proc)
-    {
-        return;
-    }
-
-    // interrupts stay masked across the release, so the lock only has to
-    // be marked free for whoever runs while this process sleeps.
-    lock->locked = 0;
-    block_current(wq, proc, interruptible);
-    lock->locked = 1;
+    KASSERT(spin_is_held(lock), "wait_queue_block_locked: lock not held");
+    block(wq, lock, interruptible);
 }
 
 void wait_queue_block_locked(wait_queue_t *wq, spinlock_t *lock)
@@ -113,11 +151,12 @@ void wait_queue_block_locked_interruptible(wait_queue_t *wq, spinlock_t *lock)
 
 bool wait_queue_interrupt(process_t *proc)
 {
-    KASSERT(!arch_irqs_enabled(), "wait_queue_interrupt: interrupts enabled");
+    uint32_t flags = spin_lock_irqsave(&sched_lock);
 
     wait_queue_t *wq = proc->waiting_on;
     if (proc->state != PROC_STATE_BLOCKED || !wq || !proc->interruptible)
     {
+        scheduler_unlock(flags);
         return false;
     }
 
@@ -132,13 +171,14 @@ bool wait_queue_interrupt(process_t *proc)
     }
     proc->wait_next = NULL;
     proc->waiting_on = NULL;
-    scheduler_ready(proc);
+    scheduler_ready_locked(proc);
+    scheduler_unlock(flags);
     return true;
 }
 
 void wait_queue_wake_one(wait_queue_t *wq)
 {
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&sched_lock);
 
     process_t *proc = wq->head;
     if (proc)
@@ -146,15 +186,15 @@ void wait_queue_wake_one(wait_queue_t *wq)
         wq->head = proc->wait_next;
         proc->wait_next = NULL;
         proc->waiting_on = NULL;
-        scheduler_ready(proc);
+        scheduler_ready_locked(proc);
     }
 
-    arch_irq_restore(flags);
+    scheduler_unlock(flags);
 }
 
-void wait_queue_wake_all(wait_queue_t *wq)
+void wait_queue_wake_all_locked(wait_queue_t *wq)
 {
-    uint32_t flags = arch_irq_save();
+    KASSERT(spin_is_held(&sched_lock), "wait_queue_wake_all_locked without sched_lock");
 
     process_t *proc = wq->head;
     while (proc)
@@ -162,10 +202,15 @@ void wait_queue_wake_all(wait_queue_t *wq)
         process_t *next = proc->wait_next;
         proc->wait_next = NULL;
         proc->waiting_on = NULL;
-        scheduler_ready(proc);
+        scheduler_ready_locked(proc);
         proc = next;
     }
     wq->head = NULL;
+}
 
-    arch_irq_restore(flags);
+void wait_queue_wake_all(wait_queue_t *wq)
+{
+    uint32_t flags = spin_lock_irqsave(&sched_lock);
+    wait_queue_wake_all_locked(wq);
+    scheduler_unlock(flags);
 }

@@ -13,7 +13,7 @@
 
 typedef struct user_space
 {
-    uint32_t users;              // the processes (threads) that use it
+    volatile uint32_t users;     // the processes (threads) that use it (atomic)
     addr_space_t page_directory; // the page tables (the kernel half is shared)
     vma_table_t vmas;            // what is mapped in the user half
     uintptr_t brk;               // the program break (for sbrk)

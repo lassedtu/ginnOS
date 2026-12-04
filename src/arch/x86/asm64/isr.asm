@@ -72,8 +72,8 @@ isr_common_kernel_gs:
     mov rdi, rsp                ; isr_handler(struct registers *)
     call isr_handler
 
-; the return half of isr_common. a forked child starts here, with RSP at a
-; copy of its parent's saved registers (arch_setup_fork_stack).
+; the return half of isr_common. a forked child comes here from
+; isr_fork_return, with RSP at a copy of its parent's saved registers.
 global isr_exit
 isr_exit:
     cli                         ; no interrupt between the swapgs and the iretq
@@ -98,3 +98,15 @@ isr_exit:
     swapgs
 .to_kernel:
     iretq
+
+; a fork child starts here (arch_setup_fork_stack): RSP is at its saved
+; registers. scheduler_tail releases the scheduler lock that the switch to
+; it holds, then the child returns to user mode as from the syscall.
+extern scheduler_tail
+global isr_fork_return
+isr_fork_return:
+    mov rbx, rsp
+    and rsp, -16                ; the ABI alignment for the call
+    call scheduler_tail
+    mov rsp, rbx
+    jmp isr_exit

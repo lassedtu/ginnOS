@@ -21,9 +21,10 @@ typedef struct
     volatile bool locked;  // true while held
     struct process *owner; // holder, for assertions and debugging
     wait_queue_t waiters;  // processes blocked in mutex_lock
+    spinlock_t lock;       // guards locked and owner
 } mutex_t;
 
-#define MUTEX_INIT {false, 0, {0}}
+#define MUTEX_INIT {false, 0, {0}, {0, 0, 0}}
 
 /**
  * initialize a mutex to the unlocked state.

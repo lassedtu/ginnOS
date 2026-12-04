@@ -94,7 +94,8 @@ STAGE2_CFLAGS := $(COMMON_CFLAGS) -DEXT2_STATIC_BUFFERS
 # objects, because they depend on $(KERNEL_FLAGS_FILE) (mk/kernel.mk).
 ifeq ($(BUILD_MODE),debug)
   KERNEL_CFLAGS := $(BASE_CFLAGS) $(BASE_WARNINGS) -Og -g -DDEBUG \
-                   -fno-pie -fno-jump-tables $(KERNEL_FRAME_FLAGS) $(KERNEL_ARCH_CFLAGS)
+                   -fno-pie -fno-jump-tables $(KERNEL_FRAME_FLAGS) $(KERNEL_ARCH_CFLAGS) \
+                   -I$(BUILD_DIR)/generated
   DRIVER_CFLAGS := $(KERNEL_CFLAGS)
 endif
 

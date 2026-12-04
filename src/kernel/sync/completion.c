@@ -20,12 +20,15 @@ void completion_init(completion_t *completion, const char *name, bool use_irq)
     completion->done = false;
     completion->use_irq = use_irq;
     completion->name = name;
+    spinlock_init(&completion->lock);
     timed_queue_init(&completion->queue);
 }
 
 void completion_signal(completion_t *completion)
 {
+    uint32_t flags = spin_lock_irqsave(&completion->lock);
     completion->done = true;
+    spin_unlock_irqrestore(&completion->lock, flags);
     timed_queue_wake_all(&completion->queue);
 }
 
@@ -67,13 +70,13 @@ bool completion_wait_until(completion_t *completion, completion_ready_t ready, v
     uint64_t deadline = timer_now() + timer_ms_to_ticks(timeout_ms);
     for (;;)
     {
-        // clear and test with interrupts off: an interrupt after the test
-        // wakes the sleep below, it is not lost
-        uint32_t flags = arch_irq_save();
+        // clear and test with the lock held: an interrupt after the test
+        // must take the lock to set done, so it wakes the sleep below
+        uint32_t flags = spin_lock_irqsave(&completion->lock);
         completion->done = false;
         if (ready(context))
         {
-            arch_irq_restore(flags);
+            spin_unlock_irqrestore(&completion->lock, flags);
             return true;
         }
 
@@ -84,10 +87,10 @@ bool completion_wait_until(completion_t *completion, completion_ready_t ready, v
         }
         while (!completion->done && timer_now() < wake)
         {
-            timed_queue_block(&completion->queue, wake);
+            timed_queue_block_locked(&completion->queue, wake, &completion->lock);
         }
         bool signalled = completion->done;
-        arch_irq_restore(flags);
+        spin_unlock_irqrestore(&completion->lock, flags);
 
         if (signalled)
         {

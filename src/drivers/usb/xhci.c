@@ -22,6 +22,7 @@
  */
 
 #include "xhci.h"
+#include "kernel/sync/spinlock.h"
 
 #include "arch/arch.h"
 #include "arch/x86/cpu/io.h"
@@ -182,6 +183,7 @@ struct xhci
     uint32_t event_cycle;
     pci_device_t *dev;
     bool has_irq; // a message interrupt brings the events (else the timer polls them)
+    spinlock_t event_lock; // guards the event ring: the interrupt and the timer read it
 };
 
 static xhci_t controllers[MAX_CONTROLLERS];
@@ -709,7 +711,9 @@ static void xhci_interrupt(void *context)
 
     wr32(hc->op, OP_USBSTS, USBSTS_EINT);
     wr32(hc->runtime, IR0_IMAN, iman | IMAN_IP);
+    spin_lock(&hc->event_lock);
     drain_events(hc);
+    spin_unlock(&hc->event_lock);
 }
 
 /**
@@ -724,17 +728,17 @@ static void enable_interrupts(xhci_t *hc)
         return;
     }
 
-    uint32_t flags = arch_irq_save();
+    uint32_t flags = spin_lock_irqsave(&hc->event_lock);
     drain_events(hc);
     wr32(hc->runtime, IR0_IMOD, 0); // no moderation: a key event is small
     wr32(hc->runtime, IR0_IMAN, IMAN_IP | IMAN_IE);
     wr32(hc->op, OP_USBSTS, USBSTS_EINT);
     wr32(hc->op, OP_USBCMD, rd32(hc->op, OP_USBCMD) | USBCMD_INTE);
     // an INTx line may not be routed on a real machine with the I/O APIC
-    // (see pci_irq.h), so the timer also reads the events then. both run
-    // with interrupts off, so they do not overlap.
+    // (see pci_irq.h), so the timer also reads the events then. both hold
+    // the event lock, so they do not overlap.
     hc->has_irq = mode != PCI_IRQ_INTX;
-    arch_irq_restore(flags);
+    spin_unlock_irqrestore(&hc->event_lock, flags);
 }
 
 /**
@@ -747,7 +751,9 @@ static void xhci_poll(uint64_t now)
     {
         if (!controllers[c].has_irq)
         {
+            spin_lock(&controllers[c].event_lock);
             drain_events(&controllers[c]);
+            spin_unlock(&controllers[c].event_lock);
         }
     }
 

@@ -139,12 +139,12 @@ syscall_ret_t sys_nanosleep(struct registers *regs)
     process_t *proc = process_current();
     uint64_t deadline = timer_now() + clock_timespec_to_ticks(&span);
 
-    uint32_t flags = arch_irq_save();
+    // a wait on time only: the sleep sets the deadline on the queue with
+    // the scheduler lock held, so no tick is lost
     while (timer_now() < deadline)
     {
         if (signal_pending(proc))
         {
-            arch_irq_restore(flags);
             struct ktimespec left;
             uint64_t now = timer_now();
             clock_ticks_to_timespec(deadline > now ? deadline - now : 0, &left);
@@ -155,7 +155,6 @@ syscall_ret_t sys_nanosleep(struct registers *regs)
         }
         timed_queue_block_interruptible(&sleep_queue, deadline);
     }
-    arch_irq_restore(flags);
     return 0;
 }
 

@@ -36,7 +36,7 @@ typedef struct
  */
 typedef struct fd_table
 {
-    uint32_t users;        // the processes (threads) that use it
+    volatile uint32_t users; // the processes (threads) that use it (atomic)
     fd_entry_t fd[FD_MAX]; // indexed by descriptor number
 } fd_table_t;
 

@@ -37,10 +37,9 @@ typedef struct timed_queue
 void timed_queue_init(timed_queue_t *queue);
 
 /**
- * sleep on a queue until it is woken or the deadline tick has come. the
- * caller must have interrupts masked from its condition check to here, so
- * a wake in between is not lost; it re-checks its condition (and the
- * deadline) after waking.
+ * sleep on a queue until it is woken or the deadline tick has come. for a
+ * wait on time only: a wake between the caller's check and the sleep is
+ * lost. the caller re-checks the deadline after waking.
  * @param queue the queue.
  * @param deadline the tick to wake at, or TIMER_NEVER.
  */
@@ -50,6 +49,38 @@ void timed_queue_block(timed_queue_t *queue, uint64_t deadline);
  * like timed_queue_block, but a signal for the process also wakes it.
  */
 void timed_queue_block_interruptible(timed_queue_t *queue, uint64_t deadline);
+
+/**
+ * sleep on a queue until it is woken or the deadline tick has come, with
+ * a spinlock released while asleep and held again on return. the caller
+ * tests its condition with the lock held, and the waker takes the lock to
+ * change it, so a wake between the test and the sleep is not lost.
+ * @param queue the queue.
+ * @param deadline the tick to wake at, or TIMER_NEVER.
+ * @param lock a lock taken with spin_lock_irqsave() by the caller.
+ */
+void timed_queue_block_locked(timed_queue_t *queue, uint64_t deadline, spinlock_t *lock);
+
+/**
+ * like timed_queue_block_locked, but a signal for the process also wakes
+ * it.
+ */
+void timed_queue_block_locked_interruptible(timed_queue_t *queue, uint64_t deadline,
+                                            spinlock_t *lock);
+
+/**
+ * sleep on a queue while a counter has the value the caller saw, until it
+ * is woken, the deadline tick comes or a signal arrives. a waker changes
+ * the counter, then wakes the queue: a change before the sleep is seen, a
+ * later one finds the process asleep. for waits on many things at once
+ * (poll), where no one lock guards the condition.
+ * @param queue the queue.
+ * @param deadline the tick to wake at, or TIMER_NEVER.
+ * @param word the counter.
+ * @param seen the value the caller read before it tested its condition.
+ */
+void timed_queue_wait_word(timed_queue_t *queue, uint64_t deadline, const volatile uint32_t *word,
+                           uint32_t seen);
 
 /**
  * wake every waiter of a queue (they re-check their condition).

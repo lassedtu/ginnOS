@@ -1,3 +1,4 @@
+#include "kernel/sync/atomic.h"
 #include "fd_table.h"
 
 #include "kernel/errno.h"
@@ -17,9 +18,7 @@ fd_table_t *fd_table_create(void)
 
 fd_table_t *fd_table_get(fd_table_t *table)
 {
-    uint32_t flags = arch_irq_save();
-    table->users++;
-    arch_irq_restore(flags);
+    atomic_inc(&table->users);
     return table;
 }
 
@@ -29,10 +28,7 @@ void fd_table_put(fd_table_t *table)
     {
         return;
     }
-    uint32_t flags = arch_irq_save();
-    bool last = --table->users == 0;
-    arch_irq_restore(flags);
-    if (!last)
+    if (!atomic_dec_and_test(&table->users))
     {
         return;
     }

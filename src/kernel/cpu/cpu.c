@@ -12,6 +12,7 @@ _Static_assert(offsetof(cpu_t, kernel_sp) == CPU_KERNEL_SP, "cpu_t: CPU_KERNEL_S
 _Static_assert(offsetof(cpu_t, user_sp) == CPU_USER_SP, "cpu_t: CPU_USER_SP");
 
 cpu_t cpus[CPU_MAX];
+bool cpu_ready;
 
 void cpu_init_boot(void)
 {
@@ -19,4 +20,5 @@ void cpu_init_boot(void)
     cpu->self = cpu;
     cpu->index = 0;
     arch_cpu_set_base(cpu);
+    cpu_ready = true;
 }
