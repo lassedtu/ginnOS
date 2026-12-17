@@ -237,6 +237,17 @@ static block_device_t *find_root_device(const boot_info_t *boot, const char **na
     return NULL;
 }
 
+/**
+ * let the root filesystem be written without the check that init does.
+ */
+static void allow_root_writes(void)
+{
+    if (kerr_failed(vfs_remount_rw("/")))
+    {
+        KLOG_WARN("kernel: the root filesystem stays read-only");
+    }
+}
+
 void kernel_main(boot_info_t *boot)
 {
     fs_mount_t mount;
@@ -379,15 +390,21 @@ void kernel_main(boot_info_t *boot)
         kernel_panic("EXT2 mount failed");
     }
     mount.source = root_name;
-    if (kerr_failed(fs_remount_rw(&mount)))
-    {
-        KLOG_WARN("kernel: the root filesystem stays read-only");
-    }
 
     if (kerr_failed(vfs_mount_root(&mount)))
     {
         kernel_panic("VFS root mount failed");
     }
+
+    // the root is read-only until init has checked it. "rw" skips the check
+#ifdef KERNEL_TEST
+    allow_root_writes();
+#else
+    if (cmdline_has("rw"))
+    {
+        allow_root_writes();
+    }
+#endif
 
     // mount devfs at /dev so registered devices (fb0, tty0, hda, ...) appear as
     // nodes. static storage: vfs_mount keeps the pointer for the system's life.
@@ -434,6 +451,7 @@ void kernel_main(boot_info_t *boot)
     else if (exec_program("/bin/sh", shell_argv) >= 0)
     {
         KLOG_WARN("kernel: no /bin/init; launching /bin/sh as PID 1");
+        allow_root_writes();
     }
     else
     {

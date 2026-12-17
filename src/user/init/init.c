@@ -10,6 +10,9 @@
  * screen that ends with a status other than 0 cannot run. init says so
  * and runs the shell instead, so the computer is never left with nothing.
  *
+ * before that, init checks the root file system and allows the writes to
+ * it (root.c).
+ *
  * for each network card (the interfaces in /proc/net but lo), init starts
  * "dhcp -b <interface>", which gets an address and keeps it.
  *
@@ -17,6 +20,8 @@
  * child, not only the shell. the shell runs in a session of its own with
  * the console as its controlling terminal.
  */
+
+#include "root.h"
 
 #include <conf.h>
 #include <errno.h>
@@ -37,7 +42,7 @@
 // a shell that ends this soon after it started waits before the next start
 #define QUICK_EXIT_SECONDS 2
 
-static pid_t start_shell(void)
+pid_t start_shell(void)
 {
     pid_t pid = fork();
     if (pid != 0)
@@ -109,6 +114,7 @@ int main(void)
         return 1;
     }
 
+    prepare_root();
     start_network();
     bool login = want_login();
     pid_t front = login ? start_login() : start_shell(); // the login screen or the shell
