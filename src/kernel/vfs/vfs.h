@@ -247,6 +247,15 @@ kerr_t vfs_fsync(vfs_file_t *file);
 kerr_t vfs_sync_all(void);
 
 /**
+ * end the writes to every mounted filesystem before a reboot or a power
+ * off: each is marked clean, refuses writes from now on, and has its data
+ * on the media.
+ * @return KERR_OK, or the error of the first filesystem that failed (the
+ *         others are shut down all the same).
+ */
+kerr_t vfs_shutdown_all(void);
+
+/**
  * read a directory entry from an open directory in the virtual file system.
  * @param file pointer to the vfs_file_t structure representing the open directory.
  * @param entryOut pointer to output directory entry.

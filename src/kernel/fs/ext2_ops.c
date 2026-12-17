@@ -237,7 +237,7 @@ static kerr_t locked_open(fs_mount_t *mount, const char *path, fs_file_t *file)
 static kerr_t locked_create(fs_mount_t *mount, const char *path)
 {
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_ops_create(mount, path);
+    kerr_t err = mount->ext2.read_only ? KERR_ROFS : ext2_ops_create(mount, path);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -245,7 +245,7 @@ static kerr_t locked_create(fs_mount_t *mount, const char *path)
 static kerr_t locked_mkdir(fs_mount_t *mount, const char *path)
 {
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_ops_mkdir(mount, path);
+    kerr_t err = mount->ext2.read_only ? KERR_ROFS : ext2_ops_mkdir(mount, path);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -253,7 +253,7 @@ static kerr_t locked_mkdir(fs_mount_t *mount, const char *path)
 static kerr_t locked_remove(fs_mount_t *mount, const char *path)
 {
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_ops_remove(mount, path);
+    kerr_t err = mount->ext2.read_only ? KERR_ROFS : ext2_ops_remove(mount, path);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -261,7 +261,7 @@ static kerr_t locked_remove(fs_mount_t *mount, const char *path)
 static kerr_t locked_rmdir(fs_mount_t *mount, const char *path)
 {
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_ops_rmdir(mount, path);
+    kerr_t err = mount->ext2.read_only ? KERR_ROFS : ext2_ops_rmdir(mount, path);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -269,7 +269,7 @@ static kerr_t locked_rmdir(fs_mount_t *mount, const char *path)
 static kerr_t locked_rename(fs_mount_t *mount, const char *old_path, const char *new_path)
 {
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_ops_rename(mount, old_path, new_path);
+    kerr_t err = mount->ext2.read_only ? KERR_ROFS : ext2_ops_rename(mount, old_path, new_path);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -293,7 +293,7 @@ static uint32_t locked_read(fs_file_t *file, uint32_t byte_count, void *data_out
 static uint32_t locked_write(fs_file_t *file, uint32_t byte_count, const void *data_in)
 {
     mutex_lock(&ext2_lock);
-    uint32_t n = ext2_ops_write(file, byte_count, data_in);
+    uint32_t n = file->ext2_file.volume->read_only ? 0 : ext2_ops_write(file, byte_count, data_in);
     mutex_unlock(&ext2_lock);
     return n;
 }
@@ -301,7 +301,7 @@ static uint32_t locked_write(fs_file_t *file, uint32_t byte_count, const void *d
 static kerr_t locked_truncate(fs_file_t *file, uint64_t length)
 {
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_ops_truncate(file, length);
+    kerr_t err = file->ext2_file.volume->read_only ? KERR_ROFS : ext2_ops_truncate(file, length);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -366,7 +366,7 @@ static kerr_t ext2_ops_setattr(fs_file_t *file, const fs_attr_t *attr)
 static kerr_t locked_setattr(fs_file_t *file, const fs_attr_t *attr)
 {
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_ops_setattr(file, attr);
+    kerr_t err = file->ext2_file.volume->read_only ? KERR_ROFS : ext2_ops_setattr(file, attr);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -398,7 +398,7 @@ static kerr_t locked_readlink(fs_mount_t *mount, const char *path, char *target,
 static kerr_t locked_symlink(fs_mount_t *mount, const char *path, const char *target)
 {
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_symlink(&mount->ext2, path, target);
+    kerr_t err = mount->ext2.read_only ? KERR_ROFS : ext2_symlink(&mount->ext2, path, target);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -406,7 +406,7 @@ static kerr_t locked_symlink(fs_mount_t *mount, const char *path, const char *ta
 static kerr_t locked_link(fs_mount_t *mount, const char *old_path, const char *new_path)
 {
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_link(&mount->ext2, old_path, new_path);
+    kerr_t err = mount->ext2.read_only ? KERR_ROFS : ext2_link(&mount->ext2, old_path, new_path);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -417,7 +417,7 @@ static kerr_t locked_mknod(fs_mount_t *mount, const char *path, uint32_t mode, u
     uint32_t major = (rdev >> 8) & 0xfffu;
     uint32_t minor = (rdev & 0xffu) | ((rdev >> 12) & 0xfff00u);
     mutex_lock(&ext2_lock);
-    kerr_t err = ext2_mknod(&mount->ext2, path, mode, major, minor);
+    kerr_t err = mount->ext2.read_only ? KERR_ROFS : ext2_mknod(&mount->ext2, path, mode, major, minor);
     mutex_unlock(&ext2_lock);
     return err;
 }
@@ -431,6 +431,23 @@ static kerr_t locked_mknod(fs_mount_t *mount, const char *path, uint32_t mode, u
 static kerr_t ext2_sync_fs(fs_mount_t *mount)
 {
     return block_device_flush(mount->ext2.disk) ? KERR_OK : KERR_IO;
+}
+
+/**
+ * the last write before a reboot or a power off: mark the volume clean
+ * (ext2_unmount), refuse the writes that come after, and flush.
+ */
+static kerr_t ext2_shutdown(fs_mount_t *mount)
+{
+    mutex_lock(&ext2_lock);
+    kerr_t err = ext2_unmount(&mount->ext2);
+    mount->read_only = 1;
+    mutex_unlock(&ext2_lock);
+    if (!block_device_flush(mount->ext2.disk))
+    {
+        err = KERR_IO;
+    }
+    return err;
 }
 
 static kerr_t ext2_fsync(fs_file_t *file)
@@ -461,11 +478,18 @@ static const fs_ops_t ext2_ops = {
     .mknod = locked_mknod,
     .fsync = ext2_fsync,
     .sync_fs = ext2_sync_fs,
+    .shutdown = ext2_shutdown,
 };
 
 kerr_t ext2_ops_mount(fs_mount_t *mount, block_device_t *device)
 {
     kerr_t err = ext2_initialize(&mount->ext2, device);
+    if (kerr_failed(err))
+    {
+        return err;
+    }
+
+    err = ext2_mount_rw(&mount->ext2);
     if (kerr_failed(err))
     {
         return err;

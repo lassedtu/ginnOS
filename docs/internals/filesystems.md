@@ -126,6 +126,41 @@ machine.
 tmpfs, procfs and devfs keep nothing that a power cut can lose, so a
 sync of their files does nothing.
 
+### The clean flag
+
+ext2 keeps the state of the volume in the `s_state` field of the
+superblock, as Linux does:
+
+| Event | What changes on the disk |
+| --- | --- |
+| mount | `EXT2_VALID_FS` is cleared, `s_mnt_count` goes up by one, `s_mtime` is set |
+| `reboot`, `poweroff` | `s_state` gets back the state it had at the mount, and the drive is flushed. Writes after this fail with `EROFS` |
+| damaged data found | `EXT2_ERROR_FS` is set at once |
+
+So a power cut leaves the volume without `EXT2_VALID_FS`. The next boot
+prints this on the console and in the kernel log:
+
+```
+ext2: the file system was not unmounted cleanly; run fsck
+```
+
+The volume stays "not clean" after the next clean shutdown too, because
+the mount writes back the state it found. Only a check of the file
+system makes it clean again. A volume with `EXT2_ERROR_FS`, or with
+`s_mnt_count` at a positive `s_max_mnt_count`, also gets a message at
+the mount. `/proc/mounts` shows `ro` for a volume that refuses writes.
+
+The driver marks the volume with `EXT2_ERROR_FS` and reports
+`ext2: damaged data, run fsck: ...` when it finds:
+
+- a directory entry with a bad length,
+- a block or inode number past the end of the volume,
+- a free of a block or inode that is free already. The free counts do
+  not change.
+
+The driver then continues, as with `s_errors = 1` (continue), the value
+that `mke2fs` sets.
+
 ## devfs
 
 devfs shows the devices that the drivers register. You cannot make or

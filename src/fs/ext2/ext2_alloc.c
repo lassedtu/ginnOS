@@ -81,6 +81,12 @@ bool inode_location(ext2_volume_t *volume, uint32_t inode_number, ext2_block_gro
         return false;
     }
 
+    if (inode_number > volume->inode_count)
+    {
+        ext2_error(volume, "an inode number is past the end of the volume");
+        return false;
+    }
+
     zero_based = inode_number - 1u;
     group = zero_based / volume->inodes_per_group;
     index = zero_based % volume->inodes_per_group;
@@ -297,6 +303,12 @@ bool free_inode(ext2_volume_t *volume, uint32_t inode_number)
         return false;
     }
 
+    if (inode_number > volume->inode_count)
+    {
+        ext2_error(volume, "an inode number is past the end of the volume");
+        return false;
+    }
+
     zero_based = inode_number - 1u;
     group = zero_based / volume->inodes_per_group;
     index = zero_based % volume->inodes_per_group;
@@ -314,6 +326,13 @@ bool free_inode(ext2_volume_t *volume, uint32_t inode_number)
     if (!read_inode_bitmap(volume, group, volume->buf_bitmap))
     {
         return false;
+    }
+
+    if (!bitmap_test(volume->buf_bitmap, index))
+    {
+        // the counts must not grow for an inode that is free already
+        ext2_error(volume, "an inode that is freed is free already");
+        return true;
     }
 
     bitmap_set(volume->buf_bitmap, index, false);
@@ -414,8 +433,9 @@ bool free_block(ext2_volume_t *volume, uint32_t block_number)
         return false;
     }
 
-    if (block_number < volume->first_data_block)
+    if (block_number < volume->first_data_block || block_number >= volume->block_count)
     {
+        ext2_error(volume, "a block number that is freed is outside the volume");
         return false;
     }
 
@@ -434,6 +454,13 @@ bool free_block(ext2_volume_t *volume, uint32_t block_number)
     if (!read_block_bitmap(volume, group, volume->buf_bitmap))
     {
         return false;
+    }
+
+    if (!bitmap_test(volume->buf_bitmap, relative % volume->blocks_per_group))
+    {
+        // the counts must not grow for a block that is free already
+        ext2_error(volume, "a block that is freed is free already");
+        return true;
     }
 
     bitmap_set(volume->buf_bitmap, relative % volume->blocks_per_group, false);

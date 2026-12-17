@@ -27,6 +27,9 @@ kerr_t ext2_initialize(ext2_volume_t *volume, block_device_t *disk)
 
     volume->disk = disk;
     volume->superblock = sb;
+    volume->mount_state = sb.s_state;
+    volume->mounted_rw = false;
+    volume->read_only = false;
     volume->block_size = 1024u << sb.s_log_block_size;
     volume->inode_size = (sb.s_inode_size == 0) ? 128u : sb.s_inode_size;
     volume->first_data_block = sb.s_first_data_block;
@@ -108,4 +111,67 @@ kerr_t ext2_initialize(ext2_volume_t *volume, block_device_t *disk)
 #endif
 
     return KERR_OK;
+}
+
+void (*ext2_report)(const char *message, const char *detail);
+
+kerr_t ext2_mount_rw(ext2_volume_t *volume)
+{
+    ext2_superblock_t *sb = &volume->superblock;
+    if (ext2_report)
+    {
+        if (!(sb->s_state & EXT2_VALID_FS))
+        {
+            ext2_report("ext2: the file system was not unmounted cleanly; run fsck", NULL);
+        }
+        else if (sb->s_state & EXT2_ERROR_FS)
+        {
+            ext2_report("ext2: the file system has errors; run fsck", NULL);
+        }
+        // a negative maximum (mke2fs gives -1) turns the count off, as Linux
+        else if ((int16_t)sb->s_max_mnt_count > 0 &&
+                 sb->s_mnt_count >= (uint16_t)sb->s_max_mnt_count)
+        {
+            ext2_report("ext2: the file system reached its maximum mount count; run fsck", NULL);
+        }
+    }
+
+    volume->mount_state = sb->s_state;
+    if (sb->s_max_mnt_count == 0)
+    {
+        sb->s_max_mnt_count = EXT2_DFL_MAX_MNT_COUNT;
+    }
+    sb->s_mnt_count++;
+    sb->s_mtime = ext2_now();
+    sb->s_state &= (uint16_t)~EXT2_VALID_FS;
+    volume->mounted_rw = true;
+    volume->read_only = false;
+    return write_superblock(volume) ? KERR_OK : KERR_IO;
+}
+
+kerr_t ext2_unmount(ext2_volume_t *volume)
+{
+    volume->read_only = true;
+    if (!volume->mounted_rw)
+    {
+        return KERR_OK;
+    }
+    volume->mounted_rw = false;
+    volume->superblock.s_state = volume->mount_state;
+    return write_superblock(volume) ? KERR_OK : KERR_IO;
+}
+
+void ext2_error(ext2_volume_t *volume, const char *what)
+{
+    if (ext2_report)
+    {
+        ext2_report("ext2: damaged data, run fsck:", what);
+    }
+    volume->mount_state |= EXT2_ERROR_FS;
+    if (volume->mounted_rw && !(volume->superblock.s_state & EXT2_ERROR_FS))
+    {
+        // the bootloader never mounts for writes, so it never writes here
+        volume->superblock.s_state |= EXT2_ERROR_FS;
+        write_superblock(volume);
+    }
 }

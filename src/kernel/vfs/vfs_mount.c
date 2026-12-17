@@ -215,7 +215,11 @@ kerr_t vfs_mount_root(fs_mount_t *mount)
     return vfs_mount("/", mount);
 }
 
-kerr_t vfs_sync_all(void)
+/**
+ * run an operation on each mounted filesystem.
+ * @return KERR_OK, or the error of the first one that failed.
+ */
+static kerr_t for_each_mount(kerr_t (*operation)(fs_mount_t *mount))
 {
     // the sync of a disk can sleep, so it is not done under mount_lock. the
     // kernel never unmounts, so a mount from vfs_mount_at stays valid.
@@ -224,11 +228,21 @@ kerr_t vfs_sync_all(void)
     fs_mount_t *mount;
     for (uint32_t i = 0; vfs_mount_at(i, prefix, sizeof(prefix), &mount); i++)
     {
-        kerr_t err = fs_sync_fs(mount);
+        kerr_t err = operation(mount);
         if (kerr_failed(err) && kerr_ok(result))
         {
             result = err;
         }
     }
     return result;
+}
+
+kerr_t vfs_sync_all(void)
+{
+    return for_each_mount(fs_sync_fs);
+}
+
+kerr_t vfs_shutdown_all(void)
+{
+    return for_each_mount(fs_shutdown);
 }

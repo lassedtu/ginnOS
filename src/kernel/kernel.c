@@ -110,6 +110,19 @@ void cstart(phys_addr_t boot_phys, uint32_t magic)
 #endif // !__x86_64__
 
 /**
+ * ext2's reports (a volume that was not unmounted cleanly, damaged data):
+ * in the kernel log, and on the console, where a person sees them without
+ * a serial port.
+ */
+static void report_ext2(const char *message, const char *detail)
+{
+    const char *space = detail ? " " : "";
+    detail = detail ? detail : "";
+    KLOG_WARN("%s%s%s", message, space, detail);
+    printf("%s%s%s\r\n", message, space, detail);
+}
+
+/**
  * register a block device with the device model. the device must exist
  * for the life of the kernel.
  */
@@ -337,6 +350,7 @@ void kernel_main(boot_info_t *boot)
     // the wall-clock time from the CMOS clock; ext2 stamps inodes with it
     clock_init();
     ext2_clock = clock_realtime_seconds;
+    ext2_report = report_ext2;
     random_init(); // after the clock: the time goes into the pool
 
     // enable hardware interrupts (STI).
