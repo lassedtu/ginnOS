@@ -379,6 +379,10 @@ void kernel_main(boot_info_t *boot)
         kernel_panic("EXT2 mount failed");
     }
     mount.source = root_name;
+    if (kerr_failed(fs_remount_rw(&mount)))
+    {
+        KLOG_WARN("kernel: the root filesystem stays read-only");
+    }
 
     if (kerr_failed(vfs_mount_root(&mount)))
     {

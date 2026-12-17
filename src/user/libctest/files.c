@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <sys/mount.h>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -576,10 +577,21 @@ static void test_sync(void)
     sync();
 }
 
+/** mount, which can only allow writes; they are allowed already */
+static void test_mount(void)
+{
+    CHECK(mount(NULL, "/", NULL, MS_REMOUNT, NULL) == 0);
+    CHECK(mount(NULL, "/tmp", NULL, MS_REMOUNT, NULL) == 0);
+    CHECK(mount(NULL, "/bin", NULL, MS_REMOUNT, NULL) == -1 && errno == EINVAL);
+    CHECK(mount(NULL, "/", NULL, MS_REMOUNT | MS_RDONLY, NULL) == -1 && errno == EINVAL);
+    CHECK(mount("hda1", "/tmp", "ext2", 0, NULL) == -1 && errno == EINVAL);
+}
+
 void test_files(void)
 {
     test_chroot();
     test_sync();
+    test_mount();
     check_fifo("");
     check_fifo("/tmp");
     check_device_node("");

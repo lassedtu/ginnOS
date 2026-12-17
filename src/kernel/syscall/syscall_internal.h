@@ -224,6 +224,9 @@ syscall_ret_t sys_fsync(struct registers *regs);
 syscall_ret_t sys_fdatasync(struct registers *regs);
 syscall_ret_t sys_sync(struct registers *regs);
 
+/* sys_mount.c */
+syscall_ret_t sys_mount(struct registers *regs);
+
 /* sys_misc.c */
 syscall_ret_t sys_reboot(struct registers *regs);
 syscall_ret_t sys_uname(struct registers *regs);

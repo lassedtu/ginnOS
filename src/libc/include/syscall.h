@@ -117,6 +117,7 @@
 #define SYS_GETRANDOM 108    // random bytes
 #define SYS_FDATASYNC 109    // write a file's data to disk
 #define SYS_SYNC 110         // write all data to disk
+#define SYS_MOUNT 111        // change a mount: only a remount for writes
 
 /**
  * the raw syscall (src/libc/arch/<arch>/syscall.asm). the arguments and

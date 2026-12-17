@@ -256,6 +256,14 @@ kerr_t vfs_sync_all(void);
 kerr_t vfs_shutdown_all(void);
 
 /**
+ * allow the writes to the filesystem at a mount point.
+ * @param prefix the mount point, as an absolute path without a final "/".
+ * @return KERR_OK, KERR_INVAL if nothing is mounted there, or the error of
+ *         the filesystem, which then stays read-only.
+ */
+kerr_t vfs_remount_rw(const char *prefix);
+
+/**
  * read a directory entry from an open directory in the virtual file system.
  * @param file pointer to the vfs_file_t structure representing the open directory.
  * @param entryOut pointer to output directory entry.

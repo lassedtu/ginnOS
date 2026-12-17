@@ -136,11 +136,19 @@ typedef struct
 
     /**
      * the end of the writes before a reboot or a power off, as an unmount:
-     * mark the filesystem clean, refuse writes from now on (set
-     * mount->read_only), and put all its data on the media (optional;
-     * NULL means the same as sync_fs).
+     * mark the filesystem clean, refuse writes from now on, and put all its
+     * data on the media (optional; NULL means the same as sync_fs).
      */
     kerr_t (*shutdown)(fs_mount_t *mount);
+
+    /**
+     * allow the writes to a filesystem that is mounted read-only (optional;
+     * NULL means that it is never read-only).
+     */
+    kerr_t (*remount_rw)(fs_mount_t *mount);
+
+    /** true if writes are refused (optional; NULL means never). */
+    bool (*is_read_only)(const fs_mount_t *mount);
 } fs_ops_t;
 
 /**
@@ -164,7 +172,6 @@ struct fs_mount
     void *fs_data;        // generic per-mount state for non-ext2 filesystems (devfs, procfs, ...)
     const char *type;     // the filesystem type for /proc/mounts: "ext2", "devfs", ...
     const char *source;   // the device for /proc/mounts ("hda1", "ram0"), or the type
-    uint8_t read_only;  // writes are refused (EROFS); /proc/mounts shows "ro"
     uint8_t is_mounted; // flag indicating whether the filesystem is successfully mounted (1 for mounted, 0 for not mounted)
 };
 
@@ -201,7 +208,8 @@ struct fs_file
 };
 
 /**
- * mount a filesystem on a block device.
+ * mount a filesystem on a block device, read-only: writes fail with
+ * KERR_ROFS until fs_remount_rw.
  * @param mount filesystem mount object to initialize.
  * @param device initialized block device backend.
  * @return true on success. false on failure.
@@ -324,6 +332,17 @@ kerr_t fs_sync_fs(fs_mount_t *mount);
  * @return KERR_OK, or KERR_IO.
  */
 kerr_t fs_shutdown(fs_mount_t *mount);
+
+/**
+ * allow the writes to a mounted filesystem.
+ * @param mount the filesystem.
+ * @return KERR_OK (also if they were allowed already), or an error, after
+ *         which it stays read-only.
+ */
+kerr_t fs_remount_rw(fs_mount_t *mount);
+
+/** true if a mounted filesystem refuses writes. */
+bool fs_is_read_only(const fs_mount_t *mount);
 
 /**
  * stat an open file or directory.

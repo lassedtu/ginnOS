@@ -441,13 +441,25 @@ static kerr_t ext2_shutdown(fs_mount_t *mount)
 {
     mutex_lock(&ext2_lock);
     kerr_t err = ext2_unmount(&mount->ext2);
-    mount->read_only = 1;
     mutex_unlock(&ext2_lock);
     if (!block_device_flush(mount->ext2.disk))
     {
         err = KERR_IO;
     }
     return err;
+}
+
+static kerr_t ext2_remount_rw(fs_mount_t *mount)
+{
+    mutex_lock(&ext2_lock);
+    kerr_t err = ext2_mount_rw(&mount->ext2);
+    mutex_unlock(&ext2_lock);
+    return err;
+}
+
+static bool ext2_is_read_only(const fs_mount_t *mount)
+{
+    return mount->ext2.read_only;
 }
 
 static kerr_t ext2_fsync(fs_file_t *file)
@@ -479,17 +491,13 @@ static const fs_ops_t ext2_ops = {
     .fsync = ext2_fsync,
     .sync_fs = ext2_sync_fs,
     .shutdown = ext2_shutdown,
+    .remount_rw = ext2_remount_rw,
+    .is_read_only = ext2_is_read_only,
 };
 
 kerr_t ext2_ops_mount(fs_mount_t *mount, block_device_t *device)
 {
     kerr_t err = ext2_initialize(&mount->ext2, device);
-    if (kerr_failed(err))
-    {
-        return err;
-    }
-
-    err = ext2_mount_rw(&mount->ext2);
     if (kerr_failed(err))
     {
         return err;

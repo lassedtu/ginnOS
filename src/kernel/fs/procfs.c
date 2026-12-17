@@ -187,7 +187,7 @@ static bool make_text(procfs_node_t *node, const char *name, uint32_t pid)
         for (uint32_t i = 0; vfs_mount_at(i, prefix, sizeof(prefix), &mount); i++)
         {
             FORMAT("%s %s %s %s 0 0\n", mount->source ? mount->source : "none", prefix,
-                   mount->type ? mount->type : "unknown", mount->read_only ? "ro" : "rw");
+                   mount->type ? mount->type : "unknown", fs_is_read_only(mount) ? "ro" : "rw");
         }
     }
     else if (strcmp(name, "cpuinfo") == 0)
@@ -575,7 +575,6 @@ kerr_t procfs_mount(fs_mount_t *mount)
     mount->type = "procfs";
     mount->source = "proc";
     mount->fs_data = NULL;
-    mount->read_only = 0;
     mount->is_mounted = 1;
     return KERR_OK;
 }

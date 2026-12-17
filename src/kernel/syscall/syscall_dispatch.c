@@ -123,6 +123,7 @@ static syscall_fn_t syscall_table[SYSCALL_COUNT] = {
     [SYS_GETRANDOM] = sys_getrandom,
     [SYS_FDATASYNC] = sys_fdatasync,
     [SYS_SYNC] = sys_sync,
+    [SYS_MOUNT] = sys_mount,
 };
 
 /**

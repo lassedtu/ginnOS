@@ -476,13 +476,26 @@ KTEST(ext2_clean_flag_follows_mount_and_unmount)
     KEXPECT(kerr_ok(ext2_unmount(volume)));
     KEXPECT(disk_superblock(root, &sb));
     KEXPECT(sb.s_state & EXT2_VALID_FS);
-    KEXPECT(kerr_failed(vfs_create(TEST_FILE)));
+    KEXPECT_EQ(vfs_create(TEST_FILE), KERR_ROFS);
+    KEXPECT(fs_is_read_only(root));
 
-    // mounted again: in use, one more mount, and writes work
-    KEXPECT(kerr_ok(ext2_mount_rw(volume)));
+    // a check writes the superblock of the read-only volume
+    uint16_t memory_count = volume->superblock.s_mnt_count;
+    volume->superblock.s_mnt_count = (uint16_t)(count + 10);
+    KEXPECT(write_superblock(volume));
+    volume->superblock.s_mnt_count = memory_count;
+
+    // mounted again: in use, one more mount than on the disk, and writes work
+    KEXPECT_EQ(vfs_remount_rw("/no-mount"), KERR_INVAL);
+    KEXPECT(kerr_ok(vfs_remount_rw("/")));
+    KEXPECT(!fs_is_read_only(root));
     KEXPECT(disk_superblock(root, &sb));
     KEXPECT((sb.s_state & EXT2_VALID_FS) == 0);
-    KEXPECT_EQ(sb.s_mnt_count, count + 1);
+    KEXPECT_EQ(sb.s_mnt_count, count + 11);
+
+    // a second remount changes nothing
+    KEXPECT(kerr_ok(vfs_remount_rw("/")));
+    KEXPECT_EQ(volume->superblock.s_mnt_count, count + 11);
     KEXPECT(kerr_ok(vfs_create(TEST_FILE)));
     KEXPECT(kerr_ok(vfs_remove(TEST_FILE)));
 }
