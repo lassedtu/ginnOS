@@ -17,6 +17,7 @@
 #include "common/stdio.h"
 #include "arch/arch.h"
 
+#include "kernel/device/block_file.h"
 #include "drivers/disk/ata.h"
 #include "drivers/disk/partition.h"
 #include "drivers/disk/ramdisk.h"
@@ -131,7 +132,7 @@ static void register_block_device(device_t *device, const char *name, block_devi
     strncpy(device->name, name, DEVICE_NAME_MAX - 1);
     device->name[DEVICE_NAME_MAX - 1] = '\0';
     device->type = DEVICE_TYPE_BLOCK;
-    device->ops = NULL;
+    device->ops = &block_file_ops;
     device->driver_data = block;
     device_register(device);
 }
