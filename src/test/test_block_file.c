@@ -65,6 +65,70 @@ KTEST(block_file_reads_at_any_offset)
     kfree(out);
 }
 
+static bool ram_write(block_device_t *device, uint32_t start, uint8_t count, const void *src)
+{
+    (void)device;
+    if (bad_sector >= start && bad_sector < start + count)
+    {
+        return false;
+    }
+    memcpy(ram + start * 512u, src, count * 512u);
+    return true;
+}
+
+static uint32_t flushes;
+
+static bool ram_flush(block_device_t *device)
+{
+    (void)device;
+    flushes++;
+    return true;
+}
+
+KTEST(block_file_writes_at_any_offset)
+{
+    ram = kcalloc(1, RAM_BYTES);
+    uint8_t *in = kmalloc(RAM_BYTES);
+    KEXPECT(ram != NULL && in != NULL);
+    if (!ram || !in)
+    {
+        kfree(ram);
+        kfree(in);
+        return;
+    }
+    memset(in, 0xA5, RAM_BYTES);
+    block_device_t block = {.bytes_per_block = 512,
+                            .total_blocks = RAM_BYTES / 512u,
+                            .read_blocks = ram_read,
+                            .write_blocks = ram_write,
+                            .flush = ram_flush};
+    device_t dev = {.name = "ram", .driver_data = &block};
+    bad_sector = UINT32_MAX;
+
+    // not aligned, over more than one request: the bytes around it stay
+    KEXPECT_EQ(block_file_ops.write(&dev, 1021, in, 5003), 5003);
+    KEXPECT_EQ(ram[1020], 0);
+    KEXPECT(memcmp(ram + 1021, in, 5003) == 0);
+    KEXPECT_EQ(ram[1021 + 5003], 0);
+
+    // the end of the device cuts the write
+    KEXPECT_EQ(block_file_ops.write(&dev, RAM_BYTES - 3, in, 100), 3);
+    KEXPECT_EQ(ram[RAM_BYTES - 4], 0);
+    KEXPECT_EQ(ram[RAM_BYTES - 1], 0xA5);
+    KEXPECT_EQ(block_file_ops.write(&dev, RAM_BYTES, in, 1), 0);
+
+    // an error ends the write after the good data
+    bad_sector = 9;
+    KEXPECT_EQ(block_file_ops.write(&dev, 0, in, RAM_BYTES), 8 * 512);
+
+    flushes = 0;
+    KEXPECT(kerr_ok(block_file_ops.fsync(&dev)));
+    KEXPECT_EQ(flushes, 1);
+
+    kfree(ram);
+    kfree(in);
+}
+
 KTEST(disk_nodes_are_for_root_only)
 {
     vfs_stat_t st;
