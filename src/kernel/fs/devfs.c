@@ -125,7 +125,7 @@ static void devfs_fill_stat(const device_t *dev, fs_stat_t *stat_out)
         return;
     }
     stat_out->file_type = FS_TYPE_FILE;
-    // a disk holds the files of every user: only root may read it directly
+    // a disk holds the files of every user: only root may use it directly
     stat_out->mode = dev->type == DEVICE_TYPE_BLOCK ? S_IFBLK | 0600 : S_IFCHR | 0666;
     stat_out->rdev = dev->number;
 }
@@ -235,6 +235,16 @@ static uint32_t devfs_write(fs_file_t *file, uint32_t byte_count, const void *da
     return n;
 }
 
+static kerr_t devfs_fsync(fs_file_t *file)
+{
+    device_t *dev = (device_t *)file->fs_data;
+    if (!dev || !dev->ops || !dev->ops->fsync)
+    {
+        return KERR_OK;
+    }
+    return dev->ops->fsync(dev);
+}
+
 /**
  * a device has no length to cut: like POSIX O_TRUNC on a device, this does
  * nothing, so "> /dev/null" works.
@@ -340,6 +350,7 @@ static const fs_ops_t devfs_ops = {
     .read = devfs_read,
     .write = devfs_write,
     .truncate = devfs_truncate,
+    .fsync = devfs_fsync,
     .read_entry = devfs_read_entry,
     .close = devfs_close,
     .ioctl = devfs_ioctl,

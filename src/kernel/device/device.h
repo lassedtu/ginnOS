@@ -93,6 +93,14 @@ typedef struct
      * unknown/zero). used for read clamping and lseek(SEEK_END).
      */
     uint64_t (*size)(device_t *dev);
+
+    /**
+     * put the data that was written on the media, through the write cache
+     * of the drive (optional; NULL means there is nothing to do).
+     * @return KERR_OK, or KERR_IO.
+     */
+    kerr_t (*fsync)(device_t *dev);
+
     /**
      * open the device as a stream of its own (optional). when set, open(2)
      * of the /dev node gives the file this hook makes, with the device's
