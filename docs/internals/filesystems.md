@@ -163,17 +163,25 @@ that `mke2fs` sets.
 
 ### fsck.ext2
 
-`fsck.ext2` (`src/user/fsck.ext2/`) checks a volume and reports the
-problems. It only reads, so it cannot repair anything yet. Only root can
-read the disks:
+`fsck.ext2` (`src/user/fsck.ext2/`) checks a volume, and repairs it with
+`-p` or `-y`. Only root can use the disks:
 
 ```
 fsck.ext2 -f /dev/hda1
 ```
 
-Without `-f` it checks only a volume that is not clean. A volume that is
-mounted for writes is always checked, with a warning: a file that changes
-during the check can look like a problem. `fsck.ext2` also accepts an
+| Option | Effect |
+| --- | --- |
+| `-n` | change nothing (the default) |
+| `-p` | repair what loses no data, and stop at the first other problem |
+| `-y` | repair all problems |
+| `-f` | check a volume that is marked clean too |
+
+Without `-f` it checks only a volume that is not clean, or that reached
+its maximum mount count. A volume that is mounted for writes can be
+checked with `-n`, but a file that changes during the check can look like
+a problem. `-p` and `-y` refuse such a volume: the kernel would write its
+old copy of the structures over the repairs. `fsck.ext2` also accepts an
 image file.
 
 It has five passes, as `e2fsck`:
@@ -186,18 +194,42 @@ It has five passes, as `e2fsck`:
 4. The link count of each inode against the names found.
 5. The bitmaps and the free counts against the blocks and inodes found.
 
+After a pass that repaired something, the check starts again from pass 1,
+so each pass uses maps that agree with the disk. The repair is complete
+when a round finds no problem. Then the volume is marked clean.
+
 | Exit status | Meaning |
 | --- | --- |
 | 0 | no problems |
-| 4 | problems found |
-| 8 | the check could not run: a read error, a damaged superblock or group descriptor, or a feature that it does not know |
+| 1 | problems found, and all repaired |
+| 4 | problems left |
+| 8 | the check could not run, or a read or a write failed |
 | 16 | wrong arguments |
 
-It does not check the backup superblocks, the contents of the reserved
-inodes (such as the resize inode), the hash trees of directories, the
-contents of extended attributes, the journal and orphan list fields of
-the superblock, or the inode flags other than those for extents and
-inline data. ginnOS does not use these.
+What the repairs do with the files:
+
+- A file or directory without a name goes to `/lost+found` with the name
+  `#` and its inode number. The directory is made if it does not exist.
+  An empty file without a name is removed.
+- When two files use the same block, the second gets a copy of it.
+- A file with a damaged type becomes a regular file with the mode `0600`.
+- A block number outside the volume becomes a hole.
+
+`mke2fs` puts a copy of the superblock and the group descriptors in
+group 1. `fsck.ext2` compares the place of each structure with this copy.
+If they differ, or the first ones are damaged, it uses the copy, and `-y`
+writes it back. With a wrong inode table, every file looks damaged, and a
+repair would destroy it. So on a volume with one group, which has no
+copy, the check stops with status 8 if the superblock is damaged or the
+root directory is not at its place.
+
+The repairs that need a free block or inode stop with status 8 on a full
+volume.
+
+`fsck.ext2` does not check the contents of the reserved inodes (such as
+the resize inode), the hash trees of directories, the contents of
+extended attributes, or the journal and orphan list fields of the
+superblock. ginnOS does not use these.
 
 ## devfs
 
@@ -218,11 +250,14 @@ and `mmap`. In QEMU with `make run`, `/dev` has:
 | `pit` | the timer |
 
 A read of a disk or a partition goes to the driver, not through the block
-cache. The cache writes through, so both see the same data. The disks
-cannot be written through `/dev`. Their mode is `0600`, because a raw disk
-has the files of every user; the other devices have `0666`. A read error
-ends the read early, so a program must compare the length with the size
-of the device.
+cache. The cache writes through, so a read sees what the file system
+wrote. A write also goes to the driver, but the cache does not see it: do
+not write to the disk of a file system that is mounted. As on Linux,
+nothing stops root from this. `fsync` flushes the drive.
+
+The mode of the disks is `0600`, because a raw disk has the files of every
+user; the other devices have `0666`. An error ends a read or a write
+early, so a program must compare the length with the size of the device.
 
 ## tmpfs
 
