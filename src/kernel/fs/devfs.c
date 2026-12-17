@@ -125,7 +125,8 @@ static void devfs_fill_stat(const device_t *dev, fs_stat_t *stat_out)
         return;
     }
     stat_out->file_type = FS_TYPE_FILE;
-    stat_out->mode = (dev->type == DEVICE_TYPE_BLOCK ? S_IFBLK : S_IFCHR) | 0666;
+    // a disk holds the files of every user: only root may read it directly
+    stat_out->mode = dev->type == DEVICE_TYPE_BLOCK ? S_IFBLK | 0600 : S_IFCHR | 0666;
     stat_out->rdev = dev->number;
 }
 

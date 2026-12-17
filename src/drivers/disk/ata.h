@@ -1,6 +1,7 @@
 #pragma once
 
 #include "block_device.h"
+#include "kernel/sync/mutex.h"
 
 /**
  * ATA channel selection.
@@ -33,6 +34,7 @@ typedef struct
     uint16_t control_base; // control/alt-status port (0x3F6 primary, 0x376 secondary).
     uint8_t drive_select;  // drive-select byte written to the drive/head register.
     uint64_t sector_count; // total addressable sectors reported by IDENTIFY DEVICE.
+    mutex_t lock;          // one command at a time: a command is many port accesses
 } ata_device_t;
 
 /**

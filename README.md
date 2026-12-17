@@ -193,6 +193,8 @@ console. Everything below is implemented and working today.
 - The ext2 clean flag, as Linux: a mount marks the volume in use,
   `reboot` and `poweroff` mark it clean, and the boot after a power cut
   says so; damaged data sets the error state
+- `fsck.ext2` checks an ext2 volume and reports the problems (root only;
+  it cannot repair yet)
 - devfs at `/dev`, over the device registry: the disks, `tty0`, `console`,
   `fb0`, `display`, `kbd`, `input`, `dsp`, `mixer`, `kmsg`, `null`,
   `random`, `urandom`, `ptmx` and `pts/`
