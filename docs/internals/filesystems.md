@@ -161,6 +161,42 @@ The driver marks the volume with `EXT2_ERROR_FS` and reports
 The driver then continues, as with `s_errors = 1` (continue), the value
 that `mke2fs` sets.
 
+### fsck.ext2
+
+`fsck.ext2` (`src/user/fsck.ext2/`) checks a volume and reports the
+problems. It only reads, so it cannot repair anything yet. Only root can
+read the disks:
+
+```
+fsck.ext2 -f /dev/hda1
+```
+
+Without `-f` it checks only a volume that is not clean. A volume that is
+mounted for writes is always checked, with a warning: a file that changes
+during the check can look like a problem. `fsck.ext2` also accepts an
+image file.
+
+It has five passes, as `e2fsck`:
+
+1. Each inode: the mode, the size, the block count, and block numbers
+   that are outside the volume or used two times.
+2. Each directory entry: the length, the name, the inode and the file
+   type, and the `.` and `..` entries.
+3. Each directory has a way up to the root.
+4. The link count of each inode against the names found.
+5. The bitmaps and the free counts against the blocks and inodes found.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | no problems |
+| 4 | problems found |
+| 8 | the check could not run: a read error, a damaged superblock or group descriptor, or a feature that it does not know |
+| 16 | wrong arguments |
+
+It does not check the backup superblocks, the contents of the reserved
+inodes (such as the resize inode), the hash trees of directories, or the
+contents of extended attributes. ginnOS does not use these.
+
 ## devfs
 
 devfs shows the devices that the drivers register. You cannot make or
@@ -178,6 +214,13 @@ and `mmap`. In QEMU with `make run`, `/dev` has:
 | `null`, `zero`, `random`, `urandom` | the usual devices |
 | `kmsg` | the kernel log |
 | `pit` | the timer |
+
+A read of a disk or a partition goes to the driver, not through the block
+cache. The cache writes through, so both see the same data. The disks
+cannot be written through `/dev`. Their mode is `0600`, because a raw disk
+has the files of every user; the other devices have `0666`. A read error
+ends the read early, so a program must compare the length with the size
+of the device.
 
 ## tmpfs
 
