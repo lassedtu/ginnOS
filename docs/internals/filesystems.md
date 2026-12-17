@@ -194,8 +194,10 @@ It has five passes, as `e2fsck`:
 | 16 | wrong arguments |
 
 It does not check the backup superblocks, the contents of the reserved
-inodes (such as the resize inode), the hash trees of directories, or the
-contents of extended attributes. ginnOS does not use these.
+inodes (such as the resize inode), the hash trees of directories, the
+contents of extended attributes, the journal and orphan list fields of
+the superblock, or the inode flags other than those for extents and
+inline data. ginnOS does not use these.
 
 ## devfs
 
