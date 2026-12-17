@@ -222,4 +222,14 @@ void ext2_error(ext2_volume_t *volume, const char *what)
         volume->superblock.s_state |= EXT2_ERROR_FS;
         write_superblock(volume);
     }
+    if (volume->mounted_rw && !volume->read_only &&
+        (volume->superblock.s_errors == EXT2_ERRORS_RO ||
+         volume->superblock.s_errors == EXT2_ERRORS_PANIC))
+    {
+        volume->read_only = true;
+        if (ext2_report)
+        {
+            ext2_report("ext2: the file system is now read-only", NULL);
+        }
+    }
 }

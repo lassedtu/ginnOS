@@ -137,7 +137,7 @@ typedef struct
     ext2_superblock_t superblock;        // cached superblock for mutation helpers
     uint16_t mount_state; // s_state at ext2_mount_rw, and EXT2_ERROR_FS after an error: an unmount writes it back
     bool mounted_rw;      // ext2_mount_rw ran: the superblock has the state of a mounted volume
-    bool read_only;       // writes are refused: before ext2_mount_rw, and after ext2_unmount
+    bool read_only;       // writes are refused: before ext2_mount_rw, after ext2_unmount, after some errors
     uint32_t block_size;               // size of each block in bytes (calculated as 1024 << s_log_block_size)
     uint32_t block_shift;              // log2 of block_size: a byte offset >> block_shift is its block index
     uint32_t sectors_per_block;        // number of sectors in each block (calculated as block_size / EXT2_SECTOR_SIZE)
@@ -242,7 +242,9 @@ kerr_t ext2_unmount(ext2_volume_t *volume);
 
 /**
  * record that the driver found damaged data: report it, and set
- * EXT2_ERROR_FS on the disk, so the next mount and fsck see it.
+ * EXT2_ERROR_FS on the disk, so the next mount and fsck see it. if
+ * s_errors is EXT2_ERRORS_RO, the volume becomes read-only. the same for
+ * EXT2_ERRORS_PANIC: a panic would only lose more.
  * @param volume the volume.
  * @param what what is damaged, for the report.
  */

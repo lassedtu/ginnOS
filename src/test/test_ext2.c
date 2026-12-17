@@ -527,6 +527,16 @@ KTEST(ext2_error_marks_the_disk_and_keeps_the_counts)
     // a block number past the end is refused
     KEXPECT(!free_block(volume, volume->block_count));
 
+    // s_errors decides if the writes go on after an error
+    KEXPECT(!fs_is_read_only(root));
+    uint16_t errors = volume->superblock.s_errors;
+    volume->superblock.s_errors = EXT2_ERRORS_RO;
+    KEXPECT(!free_block(volume, volume->block_count));
+    KEXPECT(fs_is_read_only(root));
+    KEXPECT_EQ(vfs_create(TEST_FILE), KERR_ROFS);
+    volume->superblock.s_errors = errors;
+    volume->read_only = false;
+
     // the test made the error: take it away again
     volume->mount_state = mount_state;
     volume->superblock.s_state = state;
