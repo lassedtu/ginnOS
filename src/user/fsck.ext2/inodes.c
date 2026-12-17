@@ -316,6 +316,19 @@ static void check_dir_size(fsck_t *fsck, disk_inode_t *inode, walk_t *walk)
     walk->failed = !add_late(fsck, walk->late, fill);
 }
 
+/** true if the only block number of an inode is the first, and it is good. */
+static bool has_one_block(const fsck_t *fsck, const disk_inode_t *inode)
+{
+    for (uint32_t slot = 1; slot < SLOTS; slot++)
+    {
+        if (inode->block[slot] != 0)
+        {
+            return false;
+        }
+    }
+    return block_in_range(fsck, inode->block[0]);
+}
+
 /**
  * true if a symbolic link has its target in the inode.
  * @param empty_count the block count of an inode without data blocks.
@@ -326,18 +339,10 @@ static bool is_short_link(const fsck_t *fsck, const disk_inode_t *inode, uint32_
     {
         return false;
     }
-    // the length decides, as in the kernel: the block count can be wrong
-    if (inode->size < sizeof(inode->block))
-    {
-        return true;
-    }
-    // a long link has one block number, and text is seldom a good one
-    bool one_block = block_in_range(fsck, inode->block[0]);
-    for (uint32_t slot = 1; slot < SLOTS; slot++)
-    {
-        one_block &= inode->block[slot] == 0;
-    }
-    return inode->blocks == empty_count && !one_block;
+    // the length decides, as in the kernel: the block count can be wrong.
+    // for a wrong length: text is seldom one good block number
+    return inode->size < sizeof(inode->block) ||
+           (inode->blocks == empty_count && !has_one_block(fsck, inode));
 }
 
 /**
@@ -348,7 +353,7 @@ static void check_short_link(fsck_t *fsck, uint32_t number, disk_inode_t *inode)
 {
     const char *target = (const char *)inode->block;
     uint32_t length = (uint32_t)strnlen(target, sizeof(inode->block));
-    if (inode->size != 0 && inode->size < sizeof(inode->block))
+    if (length != 0 && length < sizeof(inode->block) && inode->size == length)
     {
         return;
     }
@@ -476,16 +481,19 @@ static bool check_blocks(fsck_t *fsck, uint32_t number, disk_inode_t *inode, lat
 
 /**
  * true if an inode can have its file type. a pipe, a socket and a device
- * have no data; a device has its number in the first two block numbers.
+ * have no data; a device has its number in the first two block numbers. a
+ * symbolic link has no block if its target fits in the inode.
  */
-static bool type_is_valid(const disk_inode_t *inode)
+static bool type_is_valid(const fsck_t *fsck, const disk_inode_t *inode)
 {
     switch (inode->mode & MODE_TYPE)
     {
     case MODE_DIR:
     case MODE_FILE:
-    case MODE_SYMLINK:
         return true;
+    case MODE_SYMLINK:
+        return inode->size >= sizeof(inode->block) || inode->blocks == 0 ||
+               inode->file_acl != 0 || !has_one_block(fsck, inode);
     case MODE_FIFO:
     case MODE_CHAR:
     case MODE_BLOCK:
@@ -572,7 +580,7 @@ static bool check_inode(fsck_t *fsck, uint32_t number, disk_inode_t *inode, late
 
     map_set(fsck->used_inodes, number);
     fsck->links[number] = inode->links_count;
-    if (!type_is_valid(inode))
+    if (!type_is_valid(fsck, inode))
     {
         if (!fix(fsck, "Inode %u: the mode 0%o is not valid", (unsigned)number,
                  (unsigned)inode->mode))

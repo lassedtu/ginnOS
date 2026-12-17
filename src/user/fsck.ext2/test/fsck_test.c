@@ -212,6 +212,15 @@ static void no_link_count(void) { inode_at(INO_FILE)->links_count = 0; }
 static void bad_first_inode(void) { super()->first_ino = 14; }
 static void moved_table(void) { group()->inode_table = 40; }
 static void file_is_pipe(void) { inode_at(INO_FILE)->mode = MODE_FIFO | 0644; }
+static void file_is_link(void)
+{
+    // a file of one block, whose type became that of a link
+    disk_inode_t *inode = inode_at(INO_LINK);
+    *inode = (disk_inode_t){.mode = MODE_SYMLINK | 0644, .size = 5, .links_count = 1, .blocks = 2};
+    inode->block[0] = AT_FREE;
+    set_bit(AT_BLOCK_BITMAP, AT_FREE - 1, true);
+}
+static void link_text(void) { inode_at(INO_LINK)->size = 3; }
 static void high_bits(void) { inode_at(INO_FILE)->osd2[1] = 1; }
 static void bad_attributes(void) { inode_at(INO_FILE)->file_acl = 9000; }
 static void link_blocks(void) { inode_at(INO_LINK)->blocks = 4; }
@@ -283,6 +292,8 @@ static const case_t cases[] = {
      "Inode 11: the directory has no block at its start"},
     {"hole", dir_with_hole, FSCK_LEFT, "Inode 11: the directory has no block at some places"},
     {"special file", file_is_pipe, FSCK_LEFT, "Inode 12: the mode 010644 is not valid"},
+    {"file as link", file_is_link, FSCK_LEFT, "Inode 13: the mode 0120644 is not valid"},
+    {"link text", link_text, FSCK_LEFT, "Inode 13: the symbolic link has a bad length"},
     {"ext4 fields", high_bits, FSCK_LEFT, "Inode 12: fields that must be empty have values"},
     {"attributes", bad_attributes, FSCK_LEFT, "Inode 12: the block 9000 of the extended"},
     {"link blocks", link_blocks, FSCK_REPAIRED, "Inode 13: the block count is 4, but it uses 0"},
@@ -457,6 +468,9 @@ static void test_results(void)
     repair(bad_mode);
     CHECK_EQ(inode_at(INO_FILE)->mode, MODE_FILE | 0600);
     CHECK_EQ(inode_at(INO_FILE)->block[0], AT_FILE);
+    repair(file_is_link);
+    CHECK_EQ(inode_at(INO_LINK)->mode, MODE_FILE | 0600);
+    CHECK_EQ(inode_at(INO_LINK)->block[0], AT_FREE);
     repair(no_link_count);
     CHECK_EQ(inode_at(INO_FILE)->links_count, 2);
     repair(link_length);
