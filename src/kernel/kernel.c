@@ -139,7 +139,9 @@ static void register_block_device(device_t *device, const char *name, block_devi
 
 /**
  * use a partition as the root: read it through a sector cache (the cache
- * is optional; without memory for it the disk is read directly).
+ * is optional; without memory for it the disk is read directly). its node
+ * in /dev uses the same cache, so a repair of the root by fsck.ext2 is
+ * what the file system then reads.
  * @param part_name the name of the partition in /dev.
  * @param name_out gets part_name.
  */
@@ -147,15 +149,18 @@ static block_device_t *use_disk_root(partition_device_t *part, const char *disk_
                                      const char *part_name, const char **name_out)
 {
     static block_cache_t root_cache;
+    static device_t part_device;
 
     KLOG_INFO("kernel: root filesystem on %s", disk_name);
     *name_out = part_name;
     if (kerr_failed(block_cache_init(&root_cache, &part->block)))
     {
         KLOG_WARN("kernel: no memory for the block cache; reading the disk directly");
+        register_block_device(&part_device, part_name, &part->block);
         return &part->block;
     }
     block_cache_root = &root_cache;
+    register_block_device(&part_device, part_name, &root_cache.block);
     return &root_cache.block;
 }
 
@@ -180,7 +185,6 @@ static block_device_t *find_root_device(const boot_info_t *boot, const char **na
     static partition_device_t part;
     static ramdisk_t ramdisk;
     static device_t disk_device;
-    static device_t part_device;
     static device_t sata_devices[AHCI_MAX_DISKS];
     static device_t ram_device;
     static const char *const sata_names[AHCI_MAX_DISKS] = {"sda", "sdb", "sdc", "sdd"};
@@ -190,7 +194,6 @@ static block_device_t *find_root_device(const boot_info_t *boot, const char **na
         register_block_device(&disk_device, "hda", &ata.block);
         if (partition_find_ginnos_root(&part, &ata.block))
         {
-            register_block_device(&part_device, "hda1", &part.block);
             return use_disk_root(&part, "the ATA disk", "hda1", name_out);
         }
         KLOG_WARN("kernel: the ATA disk has no ginnOS root partition; not used");
@@ -203,7 +206,6 @@ static block_device_t *find_root_device(const boot_info_t *boot, const char **na
         register_block_device(&sata_devices[i], sata_names[i], &disk->block);
         if (partition_find_ginnos_root(&part, &disk->block))
         {
-            register_block_device(&part_device, "root", &part.block);
             return use_disk_root(&part, sata_names[i], "root", name_out);
         }
     }
@@ -215,7 +217,6 @@ static block_device_t *find_root_device(const boot_info_t *boot, const char **na
         register_block_device(&nvme_device, "nvme0", &nvme->block);
         if (partition_find_ginnos_root(&part, &nvme->block))
         {
-            register_block_device(&part_device, "root", &part.block);
             return use_disk_root(&part, "nvme0", "root", name_out);
         }
     }
