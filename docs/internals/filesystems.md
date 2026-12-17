@@ -133,22 +133,15 @@ superblock, as Linux does:
 
 | Event | What changes on the disk |
 | --- | --- |
-| mount | `EXT2_VALID_FS` is cleared, `s_mnt_count` goes up by one, `s_mtime` is set |
-| `reboot`, `poweroff` | `s_state` gets back the state it had at the mount, and the drive is flushed. Writes after this fail with `EROFS` |
+| the root becomes writable | `EXT2_VALID_FS` is cleared, `s_mnt_count` goes up by one, `s_mtime` is set |
+| `reboot`, `poweroff` | `s_state` gets back the state it had before that, and the drive is flushed. Writes after this fail with `EROFS` |
 | damaged data found | `EXT2_ERROR_FS` is set at once |
 
-So a power cut leaves the volume without `EXT2_VALID_FS`. The next boot
-prints this on the console and in the kernel log:
-
-```
-ext2: the file system was not unmounted cleanly; run fsck
-```
-
-The volume stays "not clean" after the next clean shutdown too, because
-the mount writes back the state it found. Only a check of the file
-system makes it clean again. A volume with `EXT2_ERROR_FS`, or with
-`s_mnt_count` at a positive `s_max_mnt_count`, also gets a message at
-the mount. `/proc/mounts` shows `ro` for a volume that refuses writes.
+So a power cut leaves the volume without `EXT2_VALID_FS`, and the next
+boot checks it. If the volume becomes writable without a check, the
+console and the kernel log get a warning, and the volume stays "not
+clean" after the next clean shutdown too. Only a check makes it clean
+again. `/proc/mounts` shows `ro` for a volume that refuses writes.
 
 The driver marks the volume with `EXT2_ERROR_FS` and reports
 `ext2: damaged data, run fsck: ...` when it finds:
@@ -158,8 +151,37 @@ The driver marks the volume with `EXT2_ERROR_FS` and reports
 - a free of a block or inode that is free already. The free counts do
   not change.
 
-The driver then continues, as with `s_errors = 1` (continue), the value
-that `mke2fs` sets.
+What happens then depends on `s_errors` in the superblock. With 1
+(continue), the value that `mke2fs` sets, the driver continues. With 2
+(read-only) or 3 (panic), the volume refuses all writes from then on.
+ginnOS does not panic.
+
+### The check at boot
+
+The kernel mounts the root read-only, so a write fails with `EROFS`.
+Before init starts anything else, it runs `fsck.ext2 -p` on the device of
+the root (`src/user/init/root.c`). A clean volume takes no time: the
+check reads only the superblock. The exit status decides what comes next:
+
+| Status | What init does |
+| --- | --- |
+| 0 | makes the root writable, and the boot goes on |
+| 1 | restarts the computer, because the kernel can have old data of the repaired files in memory |
+| other | prints the problem, and starts a root shell on the console |
+
+In that shell the root is still read-only. `fsck.ext2 -y /dev/root`
+repairs the rest, and `exit` restarts the computer. To start without a
+repair, run `mount -o remount,rw /` and then `exit`.
+
+`mount -o remount,rw /` is the system call `mount` with `MS_REMOUNT`. The
+kernel reads the superblock again at that point, because the check can
+have written it. No other use of `mount` is possible: the kernel makes
+all the mounts itself.
+
+There is no check if the root is in RAM, or if the kernel command line
+has the option `rw`. With `rw` the root is writable from the start. A
+kernel that finds no `/bin/init` also makes the root writable, and starts
+`/bin/sh`.
 
 ### fsck.ext2
 
@@ -249,11 +271,12 @@ and `mmap`. In QEMU with `make run`, `/dev` has:
 | `kmsg` | the kernel log |
 | `pit` | the timer |
 
-A read of a disk or a partition goes to the driver, not through the block
-cache. The cache writes through, so a read sees what the file system
-wrote. A write also goes to the driver, but the cache does not see it: do
-not write to the disk of a file system that is mounted. As on Linux,
-nothing stops root from this. `fsync` flushes the drive.
+The root partition (`hda1` or `root`) uses the same block cache as the
+file system, so both see the same data. The whole disk (`hda`) goes to the
+driver: a read sees what the file system wrote, because the cache writes
+through, but the cache does not see a write. Do not write to the disk of a
+file system that is mounted for writes. As on Linux, nothing stops root
+from this. `fsync` flushes the drive.
 
 The mode of the disks is `0600`, because a raw disk has the files of every
 user; the other devices have `0666`. An error ends a read or a write

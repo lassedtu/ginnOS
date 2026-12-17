@@ -118,7 +118,8 @@ console. Everything below is implemented and working today.
 
 - Process table (slots on the heap) with per-process page directory, kernel
   stack, fd table, cwd and root
-- `/bin/init` is PID 1: it reads `/etc/ginnos/boot.conf`, starts DHCP on
+- `/bin/init` is PID 1: it checks the root file system after a power cut
+  and repairs it, reads `/etc/ginnos/boot.conf`, starts DHCP on
   each network card, starts the login screen (or the shell on the console
   if there is no display or the login screen fails), and reaps orphans
 - Users and groups: real, effective and saved ids, `setuid`/`setgid`,
@@ -190,11 +191,12 @@ console. Everything below is implemented and working today.
 - `flock` file locks
 - A write-through, LRU sector cache (512 KiB) under the root filesystem;
   `fsync`, `sync` and `reboot` flush the write cache of the drive
-- The ext2 clean flag, as Linux: a mount marks the volume in use,
-  `reboot` and `poweroff` mark it clean, and the boot after a power cut
-  says so; damaged data sets the error state
+- The ext2 clean flag, as Linux: the first write access marks the volume
+  in use, `reboot` and `poweroff` mark it clean; damaged data sets the
+  error state
 - `fsck.ext2` checks an ext2 volume and repairs it (root only); lost
-  files go to `/lost+found`
+  files go to `/lost+found`. It runs at each boot, while the root is
+  read-only; `mount -o remount,rw /` allows the writes
 - devfs at `/dev`, over the device registry: the disks, `tty0`, `console`,
   `fb0`, `display`, `kbd`, `input`, `dsp`, `mixer`, `kmsg`, `null`,
   `random`, `urandom`, `ptmx` and `pts/`
@@ -448,8 +450,8 @@ console. Everything below is implemented and working today.
 - [curl](https://curl.se/) (curl licence) and
   [mbedTLS](https://github.com/Mbed-TLS/mbedtls) (Apache 2.0), as ports
 - The system: `init`, `sh`, `su`, `passwd`, `id`, `clear`, `uptime`,
-  `reboot` and `poweroff` (root only), `conf` (read and change settings
-  files), `apps` (list or start the desktop's programs), `display`,
+  `reboot` and `poweroff` (root only), `mount`, `conf` (read and change
+  settings files), `apps` (list or start the desktop's programs), `display`,
   `kbdlayout`, `evtest` (print input events), `startde`
 - The network: `dhcp`, `ip`, `host`, `ping`, `fetch`
 - `rat`: the package manager. It installs and upgrades packages by name

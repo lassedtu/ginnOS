@@ -73,8 +73,11 @@ A field that a boot protocol cannot give is zero, for example
 
 The kernel keeps a copy of the command line
 ([`src/kernel/cmdline.h`](https://github.com/lassedtu/ginnOS/tree/main/src/kernel/cmdline.h)).
-It reads the options `nosmp` and `maxcpus=N` from it; see
-[Several cores](smp.md#boot-options).
+It reads these options from it:
+
+- `nosmp` and `maxcpus=N`: see [Several cores](smp.md#boot-options);
+- `rw`: do not check the root file system; see
+  [The check at boot](filesystems.md#the-check-at-boot).
 
 ## The root file system at boot
 
