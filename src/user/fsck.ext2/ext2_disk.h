@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #define SUPERBLOCK_OFFSET 1024u
+#define SUPERBLOCK_SIZE   1024u
 #define SUPERBLOCK_MAGIC  0xEF53u
 
 // the state of the volume (s_state)
@@ -26,11 +27,11 @@
 #define INODE_BAD_BLOCKS  1u
 #define INODE_ROOT        2u
 #define INODE_RESIZE      7u
-#define FIRST_INODE_REV_0 11u // the first inode that is not reserved
+#define FIRST_INODE       11u // the first inode that is not reserved
 
-// flags of an inode (i_flags) whose blocks have an ext4 format
-#define FLAG_EXTENTS     0x00080000u
-#define FLAG_INLINE_DATA 0x10000000u
+#define FLAG_INDEX 0x00001000u // a directory with a hash tree
+// the flags of an inode (i_flags) that ext2 has. the others belong to ext4
+#define FLAGS_KNOWN 0x000390FFu
 
 // the block pointers of an inode
 #define DIRECT_BLOCKS 12u

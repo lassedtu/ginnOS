@@ -1,6 +1,7 @@
 /**
  * the tests of fsck.ext2: a small volume that is made by hand, damaged in
- * one place for each case. each case names the message that must come.
+ * one place for each case. each case names the message that must come, and
+ * says if -p repairs it. after -y the volume must have no problems.
  */
 
 #include "../fsck.h"
@@ -194,7 +195,7 @@ static void bad_descriptor(void) { group()->inode_table = 5000; }
 // inodes and their blocks
 static void bad_mode(void) { inode_at(INO_FILE)->mode = 0x3000; }
 static void deletion_time(void) { inode_at(INO_FILE)->dtime = 1; }
-static void extents_flag(void) { inode_at(INO_FILE)->flags = FLAG_EXTENTS; }
+static void extents_flag(void) { inode_at(INO_FILE)->flags = 0x80000; }
 static void block_outside(void) { inode_at(INO_FILE)->block[3] = 70000; }
 static void block_in_table(void) { inode_at(INO_FILE)->block[3] = AT_TABLE; }
 static void block_shared(void) { inode_at(INO_FILE)->block[3] = AT_DIR; }
@@ -207,6 +208,21 @@ static void link_length(void) { inode_at(INO_LINK)->size = 60; }
 static void root_is_file(void) { inode_at(INODE_ROOT)->mode = MODE_FILE | 0644; }
 static void double_structure(void) { group()->inode_bitmap = AT_BLOCK_BITMAP; }
 
+static void no_link_count(void) { inode_at(INO_FILE)->links_count = 0; }
+static void bad_first_inode(void) { super()->first_ino = 14; }
+static void moved_table(void) { group()->inode_table = 40; }
+static void file_is_pipe(void) { inode_at(INO_FILE)->mode = MODE_FIFO | 0644; }
+static void high_bits(void) { inode_at(INO_FILE)->osd2[1] = 1; }
+static void bad_attributes(void) { inode_at(INO_FILE)->file_acl = 9000; }
+static void link_blocks(void) { inode_at(INO_LINK)->blocks = 4; }
+static void dir_without_blocks(void) { inode_at(INO_DIR)->block[0] = 0; }
+static void dir_with_hole(void)
+{
+    // the block of the directory is now its third
+    inode_at(INO_DIR)->block[2] = AT_DIR;
+    inode_at(INO_DIR)->block[0] = 0;
+}
+
 // directories
 static void entry_length(void) { entry_at(AT_DIR, "hard")->rec_len = 6; }
 static void entry_past_end(void) { entry_at(AT_DIR, "hard")->rec_len = 2000; }
@@ -215,7 +231,7 @@ static void dot_wrong(void) { entry_at(AT_DIR, ".")->inode = INO_FILE; }
 static void dotdot_wrong(void) { entry_at(AT_DIR, "..")->inode = INO_DIR; }
 static void entry_bad_inode(void) { entry_at(AT_ROOT, "link")->inode = 999; }
 static void entry_free_inode(void) { entry_at(AT_ROOT, "link")->inode = INO_FREE; }
-static void entry_type(void) { entry_at(AT_ROOT, "link")->file_type = 1; }
+static void wrong_type(void) { entry_at(AT_ROOT, "link")->file_type = 1; }
 static void entry_slash(void) { memcpy(entry_at(AT_ROOT, "link") + 1, "a/b\x01", 4); }
 static void second_name(void) { entry_at(AT_ROOT, "file")->inode = INO_DIR; }
 static void lost_dir(void) { entry_at(AT_ROOT, "dir")->inode = 0; }
@@ -241,7 +257,7 @@ typedef struct
 {
     const char *name;
     void (*damage)(void);
-    int status;
+    int preen;           // the status of -p: FSCK_REPAIRED if the repair is safe
     const char *message; // a part of the output
 } case_t;
 
@@ -260,54 +276,64 @@ static const case_t cases[] = {
     {"descriptor", bad_descriptor, FSCK_FAILED, "descriptor of group 0 is damaged"},
 
     {"mode", bad_mode, FSCK_LEFT, "Inode 12: the mode 030000 is not valid"},
-    {"deletion time", deletion_time, FSCK_LEFT, "Inode 12: it is in use, but has a deletion"},
+    {"deletion time", deletion_time, FSCK_REPAIRED, "Inode 12: it is in use, but has a deletion"},
+    {"no link count", no_link_count, FSCK_REPAIRED, "Inode 12: the link count is 0, but it has no"},
+    {"first inode", bad_first_inode, FSCK_FAILED, "damaged: the inode counts"},
+    {"no blocks", dir_without_blocks, FSCK_LEFT,
+     "Inode 11: the directory has no block at its start"},
+    {"hole", dir_with_hole, FSCK_LEFT, "Inode 11: the directory has no block at some places"},
+    {"special file", file_is_pipe, FSCK_LEFT, "Inode 12: the mode 010644 is not valid"},
+    {"ext4 fields", high_bits, FSCK_LEFT, "Inode 12: fields that must be empty have values"},
+    {"attributes", bad_attributes, FSCK_LEFT, "Inode 12: the block 9000 of the extended"},
+    {"link blocks", link_blocks, FSCK_REPAIRED, "Inode 13: the block count is 4, but it uses 0"},
     {"extents", extents_flag, FSCK_LEFT, "Inode 12: the flags 0x80000 are not valid"},
     {"block outside", block_outside, FSCK_LEFT, "Inode 12: block number 70000 is outside"},
     {"block in table", block_in_table, FSCK_LEFT, "Inode 12: block 5 is also used"},
     {"shared block", block_shared, FSCK_LEFT, "Inode 12: block 8 is also used"},
     {"indirect circle", indirect_circle, FSCK_LEFT, "Inode 12: block 21 is also used"},
-    {"bad blocks", many_bad_blocks, FSCK_LEFT, "Inode 12: too many bad block numbers"},
-    {"block count", block_count, FSCK_LEFT, "Inode 12: the block count is 4, but it uses 28"},
-    {"small size", size_small, FSCK_LEFT, "Inode 12: the size 1024 does not fit"},
-    {"directory size", dir_size, FSCK_LEFT, "Inode 11: the size 3072 does not fit"},
+    {"bad blocks", many_bad_blocks, FSCK_LEFT, "Inode 12: it has more bad block numbers"},
+    {"block count", block_count, FSCK_REPAIRED, "Inode 12: the block count is 4, but it uses 28"},
+    {"small size", size_small, FSCK_REPAIRED, "Inode 12: the size 1024 does not fit"},
+    {"directory size", dir_size, FSCK_REPAIRED, "Inode 11: the size 3072 does not fit"},
     {"link length", link_length, FSCK_LEFT, "Inode 13: the symbolic link has a bad length"},
-    {"root", root_is_file, FSCK_LEFT, "Inode 2: the root is not a directory"},
-    {"structure", double_structure, FSCK_LEFT, "block 3 of the inode bitmap is used two times"},
+    {"root", root_is_file, FSCK_FAILED, "the root directory is not found"},
+    {"structure", double_structure, FSCK_FAILED, "descriptor of group 0 is damaged"},
 
     {"entry length", entry_length, FSCK_LEFT, "Directory 11: the entry at byte 24 of block 0"},
     {"entry past end", entry_past_end, FSCK_LEFT, "Directory 11: the entry at byte 24 of block 0"},
     {"only a dot", only_dot, FSCK_LEFT, "Directory 11: the entry \"..\" is missing"},
     {"dot", dot_wrong, FSCK_LEFT, "Directory 11: the entry \".\" is missing or wrong"},
-    {"dotdot", dotdot_wrong, FSCK_LEFT, "\"..\" points to inode 11, but the parent is 2"},
+    {"dotdot", dotdot_wrong, FSCK_REPAIRED, "\"..\" points to inode 11, but the parent is 2"},
     {"entry inode", entry_bad_inode, FSCK_LEFT, "\"link\" has the bad inode number 999"},
-    {"entry free inode", entry_free_inode, FSCK_LEFT, "\"link\" points to inode 14, which is not"},
-    {"entry type", entry_type, FSCK_LEFT, "\"link\" has the wrong file type"},
+    {"entry free inode", entry_free_inode, FSCK_REPAIRED,
+     "\"link\" points to inode 14, which is not"},
+    {"entry type", wrong_type, FSCK_REPAIRED, "\"link\" has the wrong file type"},
     {"entry name", entry_slash, FSCK_LEFT, "the name \"a/b?\" is not valid"},
     {"second name", second_name, FSCK_LEFT, "\"file\" is a second name for directory 11"},
-    {"lost directory", lost_dir, FSCK_LEFT, "Directory 11: it has no name"},
+    {"lost directory", lost_dir, FSCK_REPAIRED, "Directory 11: it has no name"},
     {"circle", dir_in_itself, FSCK_LEFT, "Directory 11: it is inside itself"},
 
-    {"lost file", lost_file, FSCK_LEFT, "Inode 13: it is in use, but has no name"},
-    {"link count", link_count, FSCK_LEFT, "Inode 12: the link count is 1, but it has 2"},
-    {"lost block", block_lost, FSCK_LEFT,
+    {"lost file", lost_file, FSCK_REPAIRED, "Inode 13: it is in use, but has no name"},
+    {"link count", link_count, FSCK_REPAIRED, "Inode 12: the link count is 1, but it has 2"},
+    {"lost block", block_lost, FSCK_REPAIRED,
      "1 blocks marked as used, but not in use (the first is 41)"},
-    {"unmarked block", block_not_marked, FSCK_LEFT,
+    {"unmarked block", block_not_marked, FSCK_REPAIRED,
      "1 blocks in use, but marked as free (the first is 9)"},
-    {"lost inode", inode_lost, FSCK_LEFT,
+    {"lost inode", inode_lost, FSCK_REPAIRED,
      "1 inodes marked as used, but not in use (the first is 14)"},
-    {"unmarked inode", inode_not_marked, FSCK_LEFT,
+    {"unmarked inode", inode_not_marked, FSCK_REPAIRED,
      "1 inodes in use, but marked as free (the first is 12)"},
-    {"bitmap end", bitmap_end, FSCK_LEFT, "the end of the bitmap of the blocks is not filled"},
-    {"group blocks", group_free_blocks, FSCK_LEFT,
+    {"bitmap end", bitmap_end, FSCK_REPAIRED, "the end of the bitmap of the blocks is not filled"},
+    {"group blocks", group_free_blocks, FSCK_REPAIRED,
      "Group 0: the number of free blocks is 42, but 41"},
-    {"group directories", group_dirs, FSCK_LEFT,
+    {"group directories", group_dirs, FSCK_REPAIRED,
      "Group 0: the number of directories is 9, but 2"},
-    {"free inodes", super_free_inodes, FSCK_LEFT,
+    {"free inodes", super_free_inodes, FSCK_REPAIRED,
      "Superblock: the number of free inodes is 0, but 3"},
 };
 
-/** check the image, and give the exit status and the messages. */
-static int run_fsck(char *output, size_t size)
+/** write the image to its file. */
+static void save_image(void)
 {
     FILE *file = fopen(IMAGE, "wb");
     if (!file || fwrite(image, sizeof(image), 1, file) != 1)
@@ -315,40 +341,211 @@ static int run_fsck(char *output, size_t size)
         abort();
     }
     fclose(file);
+}
 
+/** read the image back, after a repair. */
+static void load_image(void)
+{
+    FILE *file = fopen(IMAGE, "rb");
+    if (!file || fread(image, sizeof(image), 1, file) != 1)
+    {
+        abort();
+    }
+    fclose(file);
+}
+
+static char output[16384];
+
+/** check the file of the image; the messages go to output. */
+static int run_fsck(fsck_mode_t mode)
+{
     FILE *out = tmpfile();
     if (!out)
     {
         abort();
     }
     fsck_t fsck;
-    int status = fsck_open(&fsck, IMAGE, out) ? fsck_check(&fsck) : FSCK_FAILED;
+    int status = fsck_open(&fsck, IMAGE, mode, out) ? fsck_check(&fsck) : FSCK_FAILED;
     fsck_close(&fsck);
     rewind(out);
-    output[fread(output, 1, size - 1, out)] = '\0';
+    output[fread(output, 1, sizeof(output) - 1, out)] = '\0';
     fclose(out);
     return status;
 }
 
-int main(void)
+/** check a status, and print the messages if it is wrong. */
+static void expect(const char *name, const char *step, int status, int wanted)
 {
-    static char output[16384];
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    if (status != wanted)
     {
-        make_volume();
-        cases[i].damage();
-        int status = run_fsck(output, sizeof(output));
-        bool ok = status == cases[i].status && strstr(output, cases[i].message);
-        if (!ok)
-        {
-            printf("case \"%s\": status %d\n%s", cases[i].name, status, output);
-        }
-        CHECK(ok);
+        printf("case \"%s\", %s: status %d, not %d\n%s", name, step, status, wanted, output);
+    }
+    CHECK_EQ(status, wanted);
+}
+
+static void test_case(const case_t *test)
+{
+    // a status of 0 or 8 is the same in all modes
+    bool damaged = test->preen == FSCK_LEFT || test->preen == FSCK_REPAIRED;
+    make_volume();
+    test->damage();
+    save_image();
+    expect(test->name, "-n", run_fsck(FSCK_CHECK), damaged ? FSCK_LEFT : test->preen);
+    if (!strstr(output, test->message))
+    {
+        printf("case \"%s\": no message \"%s\"\n%s", test->name, test->message, output);
+    }
+    CHECK(strstr(output, test->message));
+
+    // the check did not change the file
+    static uint8_t before[sizeof(image)];
+    memcpy(before, image, sizeof(image));
+    load_image();
+    CHECK(memcmp(before, image, sizeof(image)) == 0);
+
+    expect(test->name, "-p", run_fsck(FSCK_PREEN), test->preen);
+    if (!damaged)
+    {
+        return;
+    }
+    load_image();
+    CHECK_EQ(super()->state, test->preen == FSCK_REPAIRED ? STATE_VALID : STATE_ERROR);
+
+    memcpy(image, before, sizeof(image));
+    save_image();
+    expect(test->name, "-y", run_fsck(FSCK_REPAIR), FSCK_REPAIRED);
+    expect(test->name, "-n after -y", run_fsck(FSCK_CHECK), FSCK_OK);
+    load_image();
+    CHECK_EQ(super()->state, STATE_VALID);
+}
+
+/** damage the volume and repair it with -y. */
+static void repair(void (*damage)(void))
+{
+    make_volume();
+    damage();
+    save_image();
+    CHECK_EQ(run_fsck(FSCK_REPAIR), FSCK_REPAIRED);
+    load_image();
+}
+
+/** what the repairs do with the files. */
+static void test_results(void)
+{
+    // two files with one block: the second gets a copy
+    repair(block_shared);
+    uint32_t copy = inode_at(INO_FILE)->block[3];
+    CHECK(copy != AT_DIR);
+    CHECK(memcmp(block_at(copy), block_at(AT_DIR), BLOCK) == 0);
+
+    // a file without a name goes to a new /lost+found
+    repair(lost_file);
+    uint32_t dir = entry_at(AT_ROOT, "lost+found")->inode;
+    CHECK_EQ(inode_at(dir)->mode, MODE_DIR | 0700);
+    CHECK_EQ(inode_at(dir)->links_count, 2);
+    CHECK_EQ(inode_at(INODE_ROOT)->links_count, 4);
+    CHECK_EQ(entry_at(inode_at(dir)->block[0], "#13")->inode, INO_LINK);
+
+    // a directory too, and its ".." changes
+    repair(lost_dir);
+    dir = entry_at(AT_ROOT, "lost+found")->inode;
+    CHECK_EQ(inode_at(dir)->links_count, 3);
+    CHECK_EQ(entry_at(AT_DIR, "..")->inode, dir);
+    CHECK_EQ(entry_at(AT_DIR, "hard")->inode, INO_FILE);
+
+    // a damaged type or count does not cost the data of a file
+    repair(bad_mode);
+    CHECK_EQ(inode_at(INO_FILE)->mode, MODE_FILE | 0600);
+    CHECK_EQ(inode_at(INO_FILE)->block[0], AT_FILE);
+    repair(no_link_count);
+    CHECK_EQ(inode_at(INO_FILE)->links_count, 2);
+    repair(link_length);
+    CHECK_EQ(inode_at(INO_LINK)->size, 4);
+    repair(entry_slash);
+    CHECK_EQ(entry_at(AT_ROOT, "a_b\x01")->inode, INO_LINK);
+}
+
+/**
+ * a volume with two groups has a copy of the superblock and of the
+ * descriptors. most of its blocks are not in the image, so the file has a
+ * hole between the groups.
+ */
+static void test_copy(void)
+{
+    enum
+    {
+        GROUP_1 = 8193, // its blocks: superblock, descriptors, 2 bitmaps, 2 of the table
+        END = GROUP_1 + 100,
+        FREE_0 = GROUP_1 - AT_FREE,
+        FREE_1 = 100 - 6,
+    };
+    make_volume();
+    super()->blocks_count = END;
+    super()->inodes_count = 2 * INODES;
+    super()->free_blocks_count = FREE_0 + FREE_1;
+    super()->free_inodes_count += INODES;
+    group()[0].free_blocks_count = FREE_0;
+    group()[1] = (disk_group_t){.block_bitmap = GROUP_1 + 2,
+                                .inode_bitmap = GROUP_1 + 3,
+                                .inode_table = GROUP_1 + 4,
+                                .free_blocks_count = FREE_1,
+                                .free_inodes_count = INODES};
+    memset(block_at(AT_BLOCK_BITMAP), 0, BLOCK);
+    for (uint32_t block = 1; block < AT_FREE; block++)
+    {
+        set_bit(AT_BLOCK_BITMAP, block - 1u, true);
     }
 
-    // a volume without problems stays in the directory of the test, for a
-    // look with e2fsck
-    make_volume();
-    CHECK_EQ(run_fsck(output, sizeof(output)), FSCK_OK);
+    static _Alignas(8) uint8_t second[6 * BLOCK];
+    memset(second, 0, sizeof(second));
+    memcpy(second, super(), BLOCK);
+    ((disk_superblock_t *)second)->block_group_nr = 1;
+    memcpy(second + BLOCK, group(), BLOCK);
+    second[2 * BLOCK] = 0x3F; // the 6 blocks, then 94 free ones
+    memset(second + 2 * BLOCK + 13, 0xFF, BLOCK - 13);
+    second[2 * BLOCK + 12] = 0xF0;
+    memset(second + 3 * BLOCK + INODES / 8, 0xFF, BLOCK - INODES / 8);
+
+    static void (*const damages[])(void) = {no_damage,      bad_magic,      bad_block_size,
+                                            bad_inode_size, bad_descriptor, double_structure,
+                                            moved_table,    root_is_file};
+    static uint8_t good[sizeof(image)];
+    memcpy(good, image, sizeof(image));
+    for (size_t i = 0; i < sizeof(damages) / sizeof(damages[0]); i++)
+    {
+        memcpy(image, good, sizeof(image));
+        damages[i]();
+        save_image();
+        FILE *file = fopen(IMAGE, "r+b");
+        if (!file || fseek(file, GROUP_1 * BLOCK, SEEK_SET) != 0 ||
+            fwrite(second, sizeof(second), 1, file) != 1 || ftruncate(fileno(file), END * BLOCK))
+        {
+            abort();
+        }
+        fclose(file);
+
+        bool damaged = i > 0;
+        expect("copy", "-n", run_fsck(FSCK_CHECK), damaged ? FSCK_LEFT : FSCK_OK);
+        expect("copy", "-p", run_fsck(FSCK_PREEN), damaged ? FSCK_LEFT : FSCK_OK);
+        expect("copy", "-y", run_fsck(FSCK_REPAIR), damaged ? FSCK_REPAIRED : FSCK_OK);
+        expect("copy", "-n after -y", run_fsck(FSCK_CHECK), FSCK_OK);
+        load_image();
+        CHECK_EQ(entry_at(AT_ROOT, "file")->inode, INO_FILE);
+        CHECK_EQ(group()->inode_table, AT_TABLE);
+        CHECK_EQ(super()->block_group_nr, 0);
+    }
+}
+
+int main(void)
+{
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    {
+        test_case(&cases[i]);
+    }
+    test_results();
+    test_copy();
+
+    // the last volume stays in the directory of the test, for a look with
+    // e2fsck
     return hosttest_done("fsck.ext2");
 }
