@@ -51,6 +51,28 @@
 #define ATA_DCR_NIEN 0x02u // disable interrupts from this device
 
 /**
+ * take the drive for one command. the bootloader (EXT2_STATIC_BUFFERS) has
+ * one thread and no mutexes.
+ */
+static void ata_lock(ata_device_t *dev)
+{
+#ifdef EXT2_STATIC_BUFFERS
+    (void)dev;
+#else
+    mutex_lock(&dev->lock);
+#endif
+}
+
+static void ata_unlock(ata_device_t *dev)
+{
+#ifdef EXT2_STATIC_BUFFERS
+    (void)dev;
+#else
+    mutex_unlock(&dev->lock);
+#endif
+}
+
+/**
  * wait 400ns by reading the control port four times.
  */
 static void ata_400ns_delay(const ata_device_t *dev)
@@ -302,10 +324,12 @@ static bool ata_block_read(block_device_t *device, uint32_t startBlock, uint8_t 
 {
     ata_device_t *dev = (ata_device_t *)device->context;
 
-    if (startBlock > ATA_LBA28_MAX)
-        return ata_read_lba48(dev, (uint64_t)startBlock, blockCount, dest);
-
-    return ata_read_lba28(dev, startBlock, blockCount, dest);
+    ata_lock(dev);
+    bool ok = startBlock > ATA_LBA28_MAX
+                  ? ata_read_lba48(dev, (uint64_t)startBlock, blockCount, dest)
+                  : ata_read_lba28(dev, startBlock, blockCount, dest);
+    ata_unlock(dev);
+    return ok;
 }
 
 /**
@@ -322,10 +346,12 @@ static bool ata_block_write(block_device_t *device, uint32_t startBlock, uint8_t
 {
     ata_device_t *dev = (ata_device_t *)device->context;
 
-    if (startBlock > ATA_LBA28_MAX)
-        return ata_write_lba48(dev, (uint64_t)startBlock, blockCount, src);
-
-    return ata_write_lba28(dev, startBlock, blockCount, src);
+    ata_lock(dev);
+    bool ok = startBlock > ATA_LBA28_MAX
+                  ? ata_write_lba48(dev, (uint64_t)startBlock, blockCount, src)
+                  : ata_write_lba28(dev, startBlock, blockCount, src);
+    ata_unlock(dev);
+    return ok;
 }
 
 /**
@@ -421,6 +447,9 @@ bool ata_initialize(ata_device_t *device, ata_channel_t channel, ata_drive_t dri
         (drive == ATA_DRIVE_MASTER) ? ATA_DRIVE_SELECT_MASTER : ATA_DRIVE_SELECT_SLAVE;
 
     device->sector_count = 0;
+#ifndef EXT2_STATIC_BUFFERS
+    mutex_init(&device->lock);
+#endif
 
     // disable IRQ generation on this channel before issuing any command.
     // the driver is PIO-only, all completion detection is done via polling
