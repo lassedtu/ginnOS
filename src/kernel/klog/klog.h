@@ -1,7 +1,8 @@
 #pragma once
 
 /**
- * kernel logging: level-tagged diagnostics written to the serial port.
+ * kernel logging: level-tagged diagnostics written to the serial port,
+ * and kept in memory for /dev/kmsg (dmesg).
  *
  * klog output goes to COM1 (see drivers/serial), so it is visible headlessly
  * under QEMU with `-serial stdio` and works before/without the VGA console.
@@ -46,9 +47,16 @@ void klog_init(void);
 
 /**
  * register /dev/kmsg: each line a program writes becomes an info line in
- * the log (on the serial port). call once the device registry is up.
+ * the log. a read gives the log text, as dmesg shows it. call once the
+ * device registry is up.
  */
 void klog_device_init(void);
+
+/**
+ * keep the last 64 KiB of the log for /dev/kmsg. before this call, the
+ * kernel keeps 4 KiB. call once, after heap_init.
+ */
+void klog_buffer_init(void);
 
 /**
  * also write every log line with this function (the console during boot),
@@ -57,8 +65,8 @@ void klog_device_init(void);
 void klog_set_echo(void (*putchar)(char c));
 
 /**
- * write a level-tagged, formatted log line to the serial port.
- * appends a trailing newline. prefer the KLOG_* macros over this.
+ * write a level-tagged, formatted log line to the serial port and to the
+ * log that /dev/kmsg gives. appends a trailing newline. prefer the KLOG_* macros over this.
  * @param level severity of the message.
  * @param fmt   printf-style format string.
  */

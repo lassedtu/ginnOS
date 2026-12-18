@@ -287,6 +287,7 @@ void kernel_main(boot_info_t *boot)
     arch_smp_reserve();
 
     heap_init();
+    klog_buffer_init();
 
     paging_init();
     cmdline_init(boot);
