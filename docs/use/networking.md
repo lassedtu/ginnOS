@@ -1,8 +1,9 @@
 # The network
 
-ginnOS connects to a network through a virtio-net card. This is the
-network card of QEMU and of most virtual machines. ginnOS has no driver
-for the network card of a real PC yet. ginnOS has IPv4, and no IPv6.
+ginnOS connects to a network through a virtio-net card, the network
+card of QEMU and of most virtual machines, or through an Intel 82576,
+I210 or I211 gigabit card. Many PC main boards have an I210 or I211.
+ginnOS has IPv4, and no IPv6.
 
 The code: [`src/user/dhcp/`](https://github.com/lassedtu/ginnOS/tree/main/src/user/dhcp),
 [`src/user/ip/`](https://github.com/lassedtu/ginnOS/tree/main/src/user/ip),
@@ -131,8 +132,10 @@ The address stays until the next boot.
 
 ## What does not work yet
 
-- network cards other than virtio-net (for example Intel and Realtek
-  cards in real PCs)
+- network cards other than virtio-net and the Intel cards above (for
+  example Realtek cards and Wi-Fi)
+- more than one network card: broadcasts, and with them DHCP, go only
+  through the first card
 - IPv6
 - a firewall, and incoming connections from outside QEMU's user
   network (QEMU's user network lets ginnOS connect out only)

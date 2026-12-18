@@ -113,8 +113,9 @@ another operating system.
   size on a real graphics card.
 - IDE, SATA (AHCI) and NVMe disks.
 - Intel HDA and AC'97 sound.
-- Not yet: the network (there is only a virtio-net driver), more than
-  one CPU core, and RAM above 4 GiB.
+- Intel I210 and I211 network cards. This driver is tested in QEMU
+  only, so a report of how it works on a PC helps.
+- Not yet: other network cards, and RAM above 4 GiB.
 
 ### Report a problem
 

@@ -6,6 +6,7 @@ TCP, with BSD sockets for programs. For how to use the network, see
 
 The code: [`src/kernel/net/`](https://github.com/lassedtu/ginnOS/tree/main/src/kernel/net),
 [`src/drivers/net/virtio_net.c`](https://github.com/lassedtu/ginnOS/blob/main/src/drivers/net/virtio_net.c),
+[`src/drivers/net/igb.c`](https://github.com/lassedtu/ginnOS/blob/main/src/drivers/net/igb.c),
 [`src/kernel/ipc/unix_socket.c`](https://github.com/lassedtu/ginnOS/blob/main/src/kernel/ipc/unix_socket.c)
 
 ```mermaid
@@ -23,13 +24,14 @@ flowchart TB
     eth --> arp["ARP (arp.c)"]
     eth --> netif["the interface (netif.c)"]
     netif --> drv["virtio-net (virtio_net.c)"]
+    netif --> igb["Intel igb (igb.c)"]
 ```
 
 ## The way of a packet
 
 A received frame goes up:
 
-1. The virtio-net interrupt handler gives the frame to
+1. The interrupt handler of the card gives the frame to
    `netif_receive`.
 2. Ethernet looks at the type: ARP or IPv4.
 3. IPv4 checks the header and the checksum, and gives the packet to
@@ -48,6 +50,7 @@ run at the same time.
 | Layer | What it does | What it does not do |
 | --- | --- | --- |
 | virtio-net | queue 0 receives, queue 1 sends. 2 KiB buffers. | offloads (checksums, segmentation) |
+| igb | one receive and one send ring of 128 advanced descriptors, 2 KiB buffers. Logs link changes. | offloads, more queues, jumbo frames, multicast groups, Wake on LAN |
 | Ethernet | Ethernet II frames | VLANs |
 | ARP | a cache of 16 addresses for 300 seconds. A packet waits while the request goes out. | |
 | IPv4 | the header checks and the routes (see below). Each packet has "don't fragment". | joining fragments: the stack drops them |

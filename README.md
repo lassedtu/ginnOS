@@ -253,7 +253,8 @@ console. Everything below is implemented and working today.
 ### Networking
 
 - Our own TCP/IP stack in the kernel: Ethernet, ARP, IPv4, ICMP, UDP and
-  TCP, over a virtio-net card (`/proc/net` shows the interfaces)
+  TCP, over a virtio-net card or an Intel igb card (82576, I210, I211;
+  `/proc/net` shows the interfaces)
 - BSD sockets: `AF_INET` (TCP stream, UDP datagram and ICMP ping sockets)
   and `AF_UNIX` (stream sockets that can pass file descriptors)
 - `dhcp` gets an address at boot and keeps it; `ip` shows and sets the
