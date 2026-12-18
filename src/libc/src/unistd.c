@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -782,6 +783,13 @@ int clock_settime(clockid_t id, const struct timespec *when)
 int sethostname(const char *name, size_t length)
 {
     return check(_syscall(SYS_SETHOSTNAME, (long)name, (long)length, 0, 0, 0));
+}
+
+int mount(const char *source, const char *target, const char *type, unsigned long flags,
+          const void *data)
+{
+    return check(_syscall(SYS_MOUNT, (long)source, (long)target, (long)type, (long)flags,
+                          (long)data));
 }
 
 void sync(void)

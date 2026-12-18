@@ -117,9 +117,10 @@
 #define SYS_GETRANDOM 108    // random bytes
 #define SYS_FDATASYNC 109    // write a file's data to disk
 #define SYS_SYNC 110         // write all data to disk
+#define SYS_MOUNT 111        // change a mount: only a remount for writes
 
 // total number of syscalls defined
-#define SYSCALL_COUNT 111
+#define SYSCALL_COUNT 112
 
 /**
  * initialize the system call interface.

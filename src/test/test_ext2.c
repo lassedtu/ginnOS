@@ -476,13 +476,26 @@ KTEST(ext2_clean_flag_follows_mount_and_unmount)
     KEXPECT(kerr_ok(ext2_unmount(volume)));
     KEXPECT(disk_superblock(root, &sb));
     KEXPECT(sb.s_state & EXT2_VALID_FS);
-    KEXPECT(kerr_failed(vfs_create(TEST_FILE)));
+    KEXPECT_EQ(vfs_create(TEST_FILE), KERR_ROFS);
+    KEXPECT(fs_is_read_only(root));
 
-    // mounted again: in use, one more mount, and writes work
-    KEXPECT(kerr_ok(ext2_mount_rw(volume)));
+    // a check writes the superblock of the read-only volume
+    uint16_t memory_count = volume->superblock.s_mnt_count;
+    volume->superblock.s_mnt_count = (uint16_t)(count + 10);
+    KEXPECT(write_superblock(volume));
+    volume->superblock.s_mnt_count = memory_count;
+
+    // mounted again: in use, one more mount than on the disk, and writes work
+    KEXPECT_EQ(vfs_remount_rw("/no-mount"), KERR_INVAL);
+    KEXPECT(kerr_ok(vfs_remount_rw("/")));
+    KEXPECT(!fs_is_read_only(root));
     KEXPECT(disk_superblock(root, &sb));
     KEXPECT((sb.s_state & EXT2_VALID_FS) == 0);
-    KEXPECT_EQ(sb.s_mnt_count, count + 1);
+    KEXPECT_EQ(sb.s_mnt_count, count + 11);
+
+    // a second remount changes nothing
+    KEXPECT(kerr_ok(vfs_remount_rw("/")));
+    KEXPECT_EQ(volume->superblock.s_mnt_count, count + 11);
     KEXPECT(kerr_ok(vfs_create(TEST_FILE)));
     KEXPECT(kerr_ok(vfs_remove(TEST_FILE)));
 }
@@ -513,6 +526,16 @@ KTEST(ext2_error_marks_the_disk_and_keeps_the_counts)
 
     // a block number past the end is refused
     KEXPECT(!free_block(volume, volume->block_count));
+
+    // s_errors decides if the writes go on after an error
+    KEXPECT(!fs_is_read_only(root));
+    uint16_t errors = volume->superblock.s_errors;
+    volume->superblock.s_errors = EXT2_ERRORS_RO;
+    KEXPECT(!free_block(volume, volume->block_count));
+    KEXPECT(fs_is_read_only(root));
+    KEXPECT_EQ(vfs_create(TEST_FILE), KERR_ROFS);
+    volume->superblock.s_errors = errors;
+    volume->read_only = false;
 
     // the test made the error: take it away again
     volume->mount_state = mount_state;

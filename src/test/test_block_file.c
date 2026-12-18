@@ -145,4 +145,10 @@ KTEST(disk_nodes_are_for_root_only)
     KEXPECT_EQ(vfs_read(&file, sizeof(magic), &magic), sizeof(magic));
     KEXPECT_EQ(magic, 0xEF53);
     vfs_close(&file);
+
+    // the node and the file system share the block cache
+    const char *rel;
+    fs_mount_t *root = vfs_resolve_mount_path("/", &rel);
+    KEXPECT(root != NULL);
+    KEXPECT(device_find("hda1")->driver_data == root->ext2.disk);
 }

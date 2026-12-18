@@ -246,3 +246,17 @@ kerr_t vfs_shutdown_all(void)
 {
     return for_each_mount(fs_shutdown);
 }
+
+kerr_t vfs_remount_rw(const char *prefix)
+{
+    char at[VFS_PATH_MAX];
+    fs_mount_t *mount;
+    for (uint32_t i = 0; vfs_mount_at(i, at, sizeof(at), &mount); i++)
+    {
+        if (strcmp(at, prefix) == 0)
+        {
+            return fs_remount_rw(mount);
+        }
+    }
+    return KERR_INVAL;
+}

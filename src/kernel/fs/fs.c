@@ -26,7 +26,6 @@ bool fs_mount(fs_mount_t *mount, block_device_t *device)
         return false;
     }
 
-    mount->read_only = 0;
     mount->is_mounted = 1;
     return true;
 }
@@ -223,6 +222,20 @@ kerr_t fs_shutdown(fs_mount_t *mount)
         return mount->ops->shutdown(mount);
     }
     return fs_sync_fs(mount);
+}
+
+kerr_t fs_remount_rw(fs_mount_t *mount)
+{
+    if (!mount || !mount->ops)
+    {
+        return KERR_INVAL;
+    }
+    return mount->ops->remount_rw ? mount->ops->remount_rw(mount) : KERR_OK;
+}
+
+bool fs_is_read_only(const fs_mount_t *mount)
+{
+    return mount->ops->is_read_only && mount->ops->is_read_only(mount);
 }
 
 kerr_t fs_sync_fs(fs_mount_t *mount)

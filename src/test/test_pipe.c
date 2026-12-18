@@ -9,9 +9,24 @@
 // paths that never block: reads with data buffered or at EOF, and writes
 // that fit or hit a broken pipe.
 
-// static: test bodies run on the boot stack, keep big buffers off it.
-static char write_buf[PIPE_CAPACITY];
-static char read_buf[PIPE_CAPACITY];
+// PIPE_CAPACITY bytes each. on the heap: they are too large for the boot
+// stack, and the i686 test kernel must end below the EBDA
+static char *write_buf;
+static char *read_buf;
+
+/** make the buffers for the first test that needs them; they stay. */
+static bool make_buffers(void)
+{
+    if (!write_buf)
+    {
+        write_buf = kmalloc(PIPE_CAPACITY);
+    }
+    if (!read_buf)
+    {
+        read_buf = kmalloc(PIPE_CAPACITY);
+    }
+    return write_buf && read_buf;
+}
 
 /**
  * close both ends of a test pipe, which frees it.
@@ -24,6 +39,11 @@ static void close_pipe(pipe_buf_t *pipe)
 
 KTEST(pipe_write_then_read)
 {
+    KEXPECT(make_buffers());
+    if (!write_buf || !read_buf)
+    {
+        return;
+    }
     pipe_buf_t *pipe = pipe_alloc();
     KEXPECT(pipe != NULL);
     if (!pipe)
@@ -35,7 +55,7 @@ KTEST(pipe_write_then_read)
     // a short read leaves the rest buffered, in order
     KEXPECT_EQ(pipe_read(pipe, read_buf, 2, false), 2);
     KEXPECT(memcmp(read_buf, "he", 2) == 0);
-    KEXPECT_EQ(pipe_read(pipe, read_buf, sizeof(read_buf), false), 3);
+    KEXPECT_EQ(pipe_read(pipe, read_buf, PIPE_CAPACITY, false), 3);
     KEXPECT(memcmp(read_buf, "llo", 3) == 0);
     KEXPECT_EQ(pipe->count, 0);
 
@@ -44,6 +64,11 @@ KTEST(pipe_write_then_read)
 
 KTEST(pipe_wraps_around)
 {
+    KEXPECT(make_buffers());
+    if (!write_buf || !read_buf)
+    {
+        return;
+    }
     pipe_buf_t *pipe = pipe_alloc();
     KEXPECT(pipe != NULL);
     if (!pipe)
@@ -60,7 +85,7 @@ KTEST(pipe_wraps_around)
     KEXPECT_EQ(pipe_write(pipe, write_buf, PIPE_CAPACITY, false), PIPE_CAPACITY);
     KEXPECT_EQ(pipe->count, PIPE_CAPACITY);
 
-    memset(read_buf, 0, sizeof(read_buf));
+    memset(read_buf, 0, PIPE_CAPACITY);
     KEXPECT_EQ(pipe_read(pipe, read_buf, PIPE_CAPACITY, false), PIPE_CAPACITY);
     KEXPECT(memcmp(read_buf, write_buf, PIPE_CAPACITY) == 0);
 
@@ -69,6 +94,11 @@ KTEST(pipe_wraps_around)
 
 KTEST(pipe_eof_after_last_writer_closes)
 {
+    KEXPECT(make_buffers());
+    if (!write_buf || !read_buf)
+    {
+        return;
+    }
     pipe_buf_t *pipe = pipe_alloc();
     KEXPECT(pipe != NULL);
     if (!pipe)
@@ -81,8 +111,8 @@ KTEST(pipe_eof_after_last_writer_closes)
     pipe_unref(pipe, PIPE_WRITE);
 
     // buffered data is still delivered, then EOF
-    KEXPECT_EQ(pipe_read(pipe, read_buf, sizeof(read_buf), false), 2);
-    KEXPECT_EQ(pipe_read(pipe, read_buf, sizeof(read_buf), false), 0);
+    KEXPECT_EQ(pipe_read(pipe, read_buf, PIPE_CAPACITY, false), 2);
+    KEXPECT_EQ(pipe_read(pipe, read_buf, PIPE_CAPACITY, false), 0);
 
     pipe_unref(pipe, PIPE_READ);
 }
@@ -102,6 +132,11 @@ KTEST(pipe_broken_after_last_reader_closes)
 
 KTEST(pipe_nonblocking_returns_eagain)
 {
+    KEXPECT(make_buffers());
+    if (!write_buf || !read_buf)
+    {
+        return;
+    }
     pipe_buf_t *pipe = pipe_alloc();
     KEXPECT(pipe != NULL);
     if (!pipe)
