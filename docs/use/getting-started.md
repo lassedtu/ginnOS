@@ -121,5 +121,7 @@ another operating system.
 
 Open an issue at <https://github.com/lassedtu/ginnOS/issues>. Write the
 PC or the main board, the CPU, the graphics card, BIOS or UEFI, i686 or
-x86_64, and what you saw. A photo of the screen helps if ginnOS stops
-with a panic: the panic message shows a backtrace.
+x86_64, and what you saw. Add what `dmesg` prints, the kernel log: the
+lines of the drivers show what ginnOS found on the PC. A photo of the
+screen helps if ginnOS stops with a panic: the panic message shows a
+backtrace.
