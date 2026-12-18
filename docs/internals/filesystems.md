@@ -268,7 +268,7 @@ and `mmap`. In QEMU with `make run`, `/dev` has:
 | `ptmx`, `pts/` | the pseudo-terminals |
 | `dsp` | the sound card (only with a sound card) |
 | `null`, `zero`, `random`, `urandom` | the usual devices |
-| `kmsg` | the kernel log |
+| `kmsg` | the kernel log: a read gives the last 64 KiB (`dmesg`), a write adds a line |
 | `pit` | the timer |
 
 The root partition (`hda1` or `root`) uses the same block cache as the

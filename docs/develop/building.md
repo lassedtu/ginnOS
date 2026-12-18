@@ -54,6 +54,7 @@ Give an option on the `make` command line, for example
 | `AUDIO` | `hda` | `ac97` gives an AC'97 sound card, `0` none |
 | `QEMU_AUDIODEV` | `coreaudio` on macOS, `pa` on Linux | the QEMU audio backend |
 | `NET` | `1` | `0` gives no network card |
+| `NET_CARD` | `virtio-net-pci` | `igb` gives an Intel 82576 card, for the igb driver |
 | `GPT` | empty | `1` makes a GPT disk in place of an MBR disk |
 | `BOOTLOADER` | `limine` | `custom` uses the old two-stage BIOS bootloader (i686 only) |
 | `DOOM` | `0` | `1` builds Doom and adds the Freedoom game data |

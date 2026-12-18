@@ -113,12 +113,15 @@ another operating system.
   size on a real graphics card.
 - IDE, SATA (AHCI) and NVMe disks.
 - Intel HDA and AC'97 sound.
-- Not yet: the network (there is only a virtio-net driver), more than
-  one CPU core, and RAM above 4 GiB.
+- Intel I210 and I211 network cards. This driver is tested in QEMU
+  only, so a report of how it works on a PC helps.
+- Not yet: other network cards, and RAM above 4 GiB.
 
 ### Report a problem
 
 Open an issue at <https://github.com/lassedtu/ginnOS/issues>. Write the
 PC or the main board, the CPU, the graphics card, BIOS or UEFI, i686 or
-x86_64, and what you saw. A photo of the screen helps if ginnOS stops
-with a panic: the panic message shows a backtrace.
+x86_64, and what you saw. Add what `dmesg` prints, the kernel log: the
+lines of the drivers show what ginnOS found on the PC. A photo of the
+screen helps if ginnOS stops with a panic: the panic message shows a
+backtrace.

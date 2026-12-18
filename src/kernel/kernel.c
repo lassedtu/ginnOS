@@ -40,6 +40,7 @@
 #include "kernel/device/null.h"
 #include "drivers/video/display.h"
 #include "drivers/video/fb/fb.h"
+#include "drivers/net/igb.h"
 #include "drivers/net/virtio_net.h"
 #include "kernel/net/netif.h"
 #include "kernel/random/random.h"
@@ -286,6 +287,7 @@ void kernel_main(boot_info_t *boot)
     arch_smp_reserve();
 
     heap_init();
+    klog_buffer_init();
 
     paging_init();
     cmdline_init(boot);
@@ -348,6 +350,7 @@ void kernel_main(boot_info_t *boot)
     // the network: the loopback interface, then the cards
     net_init();
     virtio_net_init();
+    igb_init();
 
     syscall_initialize();
 

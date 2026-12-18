@@ -78,9 +78,10 @@ console. Everything below is implemented and working today.
 - Kernel panic + assertion infrastructure, unified `kerr_t` error type
 - Symbolised backtraces on panics and CPU exceptions (frame-pointer walk +
   a symbol table embedded at build time), on screen and over serial
-- The boot log on the screen and in `/dev/kmsg`; leveled kernel logging
-  (`klog`) and a COM1 serial driver for headless debugging (the kernel
-  also starts on machines with no serial port)
+- The boot log on the screen; leveled kernel logging (`klog`) to a COM1
+  serial driver for headless debugging (the kernel also starts on
+  machines with no serial port), and the last 64 KiB in memory, which
+  `dmesg` prints and programs can add to through `/dev/kmsg`
 - E820 memory-map detection and boot-time region reservation
 - CMOS real-time clock for the wall-clock time; `clock_gettime` and
   `clock_settime` (`CLOCK_REALTIME`, `CLOCK_MONOTONIC`, process CPU time),
@@ -253,7 +254,8 @@ console. Everything below is implemented and working today.
 ### Networking
 
 - Our own TCP/IP stack in the kernel: Ethernet, ARP, IPv4, ICMP, UDP and
-  TCP, over a virtio-net card (`/proc/net` shows the interfaces)
+  TCP, over a virtio-net card or an Intel igb card (82576, I210, I211;
+  `/proc/net` shows the interfaces)
 - BSD sockets: `AF_INET` (TCP stream, UDP datagram and ICMP ping sockets)
   and `AF_UNIX` (stream sockets that can pass file descriptors)
 - `dhcp` gets an address at boot and keeps it; `ip` shows and sets the
@@ -449,7 +451,7 @@ console. Everything below is implemented and working today.
   (draw with the mouse, Space plays a tone)
 - [curl](https://curl.se/) (curl licence) and
   [mbedTLS](https://github.com/Mbed-TLS/mbedtls) (Apache 2.0), as ports
-- The system: `init`, `sh`, `su`, `passwd`, `id`, `clear`, `uptime`,
+- The system: `init`, `sh`, `su`, `passwd`, `id`, `clear`, `uptime`, `dmesg`,
   `reboot` and `poweroff` (root only), `mount`, `conf` (read and change
   settings files), `apps` (list or start the desktop's programs), `display`,
   `kbdlayout`, `evtest` (print input events), `startde`

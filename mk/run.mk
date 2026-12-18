@@ -20,11 +20,13 @@ else
 QEMU_AUDIO_FLAGS :=
 endif
 
-# the network card for make run and run-uefi: virtio-net on QEMU's user
-# network (the guest is 10.0.2.15, the gateway 10.0.2.2). NET=0: none.
+# the network card for make run and run-uefi, on QEMU's user network (the
+# guest is 10.0.2.15, the gateway 10.0.2.2). NET=0: none. NET_CARD=igb
+# gives the Intel 82576 that the igb driver uses.
 NET ?= 1
+NET_CARD ?= virtio-net-pci
 ifeq ($(NET),1)
-QEMU_NET_FLAGS := -netdev user,id=net0 -device virtio-net-pci,netdev=net0
+QEMU_NET_FLAGS := -netdev user,id=net0 -device $(NET_CARD),netdev=net0
 else
 QEMU_NET_FLAGS :=
 endif

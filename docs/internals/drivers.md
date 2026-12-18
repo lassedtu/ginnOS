@@ -25,6 +25,7 @@ The code: [`src/drivers/`](https://github.com/lassedtu/ginnOS/tree/main/src/driv
 | video | framebuffer | the framebuffer from the bootloader | [`video/fb/`](https://github.com/lassedtu/ginnOS/tree/main/src/drivers/video/fb) |
 | video | virtio-gpu | QEMU `-vga virtio`: modes at run time | [`video/virtio_gpu.c`](https://github.com/lassedtu/ginnOS/blob/main/src/drivers/video/virtio_gpu.c) |
 | network | virtio-net | QEMU and most virtual machines | [`net/virtio_net.c`](https://github.com/lassedtu/ginnOS/blob/main/src/drivers/net/virtio_net.c) |
+| network | igb | Intel 82576 (QEMU `-device igb`), I210 and I211 gigabit cards | [`net/igb.c`](https://github.com/lassedtu/ginnOS/blob/main/src/drivers/net/igb.c) |
 | bus | PCI | finds all PCI functions through ports `0xCF8` and `0xCFC` | [`pci/`](https://github.com/lassedtu/ginnOS/tree/main/src/drivers/pci) |
 | bus | virtio | virtio 1.0 on PCI, for virtio-gpu and virtio-net | [`virtio/virtio.c`](https://github.com/lassedtu/ginnOS/blob/main/src/drivers/virtio/virtio.c) |
 | time | PIT | the 8254 timer, before the APIC timer starts | [`pit/pit.c`](https://github.com/lassedtu/ginnOS/blob/main/src/drivers/pit/pit.c) |
@@ -67,10 +68,11 @@ the DSDT. To restart, it uses the reset register of the FADT.
 
 The drivers work in QEMU. On a real PC, these parts are missing:
 
-- network cards other than virtio-net (Intel, Realtek, Wi-Fi);
+- network cards other than virtio-net and igb (Realtek, other Intel
+  cards, Wi-Fi). The igb driver is tested in QEMU, not yet on an I210
+  or I211;
 - graphics drivers: the screen stays in the mode that the firmware set;
-- USB storage, USB hubs, and USB devices that are not HID;
-- more than one CPU.
+- USB storage, USB hubs, and USB devices that are not HID.
 
 See [Get started](../use/getting-started.md) for what works on a real
 PC.
